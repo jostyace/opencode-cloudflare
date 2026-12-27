@@ -22,8 +22,9 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 
 ## Architecture & Key Files
 
-- `index.ts` — OpenCode V2 plugin entry (`Plugin.define`, `ctx.tool.transform`, `ctx.command.transform`). Registers namespace `cloudflare` with 16 tools and 4 slash commands.
+- `index.ts` — OpenCode V2 plugin entry (`Plugin.define`, `ctx.tool.transform`, `ctx.command.transform`). Registers namespace `cloudflare` with 16 tools and 4 slash commands; in `setup(ctx)` also registers the native integration, syncs auth on startup, and starts the credential watcher.
 - `lib/auth.mjs` — stored auth at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`), env fallback, masking, `OPENCODE_CLOUDFLARE_CONFIG_DIR`.
+- `lib/integration.mjs` — native OpenCode integration `cloudflare` (`ctx.integration.transform`), key method form (`authType` select + conditional `email`), `syncCloudflareAuthFromOpenCode`, `hasActiveCloudflareConnection`, and `watchCloudflareCredentials` (`credential.updated` / `credential.switched` / `server.connected`).
 - `lib/api.mjs` — fetch wrapper for `https://api.cloudflare.com/client/v4`, pagination, auth verification, accounts, zones, DNS, Workers upload, Pages projects/upload, raw API.
 - `lib/config.mjs` — `wrangler.toml/json/jsonc` parsing, project type detection (Workers vs Pages), Worker metadata/bindings from wrangler config, recursive file walk, MIME map.
 - `lib/deploy.mjs` — `deployWorker` (esbuild bundle + upload + workers.dev enable), `deployPages` (Direct Upload multipart flow), `deployAuto`, `detectDeployTarget`.
@@ -45,7 +46,8 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 
 - Never print raw tokens, Global API Keys, or full `auth.json` contents in tool output, CLI output, logs, or errors. Only masked values from `publicAuthInfo`/`maskSecret`.
 - Write `auth.json` atomically (`tmp` + rename) with mode `0600`; directory mode `0700`.
-- Do not ask users to paste secrets into chat; prefer `opencode-cloudflare conectar` (hidden TTY input) or env vars: `CLOUDFLARE_API_TOKEN`, or `CLOUDFLARE_EMAIL` + `CLOUDFLARE_GLOBAL_API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID`.
+- Do not ask users to paste secrets into chat; prefer the native OpenCode integrations dialog (Cloudflare), `opencode-cloudflare conectar` (hidden TTY input), or env vars: `CLOUDFLARE_API_TOKEN`, or `CLOUDFLARE_EMAIL` + `CLOUDFLARE_GLOBAL_API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID`.
+- Never log or return raw secrets from integration sync; only statuses/messages. Preserve existing selected account only when the synced credential matches exactly.
 - Mutating/destructive tools must call `ctx.permission.assert(...)` (via `assertPermission`): DNS writes/deletes, deploy, auth disconnect, non-GET `cloudflare_api_request`.
 - Raw API only targets `https://api.cloudflare.com/client/v4`; reject `..`, unsupported methods, and foreign hosts.
 
@@ -73,6 +75,13 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 - Commands: `ctx.command.transform((editor) => editor.add({ name: "cloudflare-estado", description, execute }))`. Command names include the `cloudflare-` prefix. Prefer `ctx.session.synthetic({sessionID, text})` with fallback to `ctx.session.prompt({...prompt, sessionID, text, delivery})`.
 - Permission call shape: `ctx.permission.assert({ sessionID: context.sessionID, agent: context.agent, source: { type: "tool", messageID: context.messageID, id: context.id }, action, resources, save })`.
 - Prefer passing explicit `projectDir` to deploy tools; `ctx.location.directory` may be the plugin location rather than the user's workspace in some setups.
+
+### OpenCode Native Integration (Settings / Auth UI)
+
+- Integration id `cloudflare`, name `Cloudflare`; registered with `ctx.integration.transform`: `editor.update("cloudflare", i => { i.name = "Cloudflare" })` + `editor.method.update({ integrationID: "cloudflare", method: { type: "key", label, form } })`. OpenCode allows only one key method per integration, so `authType` (select `api_token`/`global_key`) and conditional `email` (`when: [{ key: "authType", op: "eq", value: "global_key" }]`) live in the method `form`, followed by the standard key field.
+- Credentials saved from the UI live in OpenCode's credential store (SQLite); `lib/integration.mjs` mirrors the active connection into `auth.json` so `lib/api.mjs` and `cli.mjs` keep working. Mapping: key credential `{ type: "key", key, metadata: answer }` → `apiToken` or `{ email, globalApiKey }`; account fields are preserved only if secret/email match.
+- Startup sync uses `onEmpty: "keep"` so a CLI-only auth is not erased. `credential.updated` sync uses `onEmpty: "delete"` so disconnecting the UI connection deletes `auth.json`. `credential.switched` syncs the newly active credential. Subscription is via `ctx.event.subscribe({ types, signal })`, abort on plugin cleanup.
+- The plugin API cannot delete OpenCode credentials; `auth_disconnect` / `/cloudflare-desconectar` warn via `hasActiveCloudflareConnection(ctx)` if a UI credential remains active. Tests with the real server should use fake secrets and clean up via `DELETE /api/credential/{id}` plus removing `auth.json`.
 
 ## Conventions
 

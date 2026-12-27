@@ -12,6 +12,7 @@ Diseñado para funcionar en **Android ARM64 (Bionic)** sin PRoot, sin Wrangler y
   - **API Token** (recomendado)
   - **Global API Key + email**
   - Respaldo por variables de entorno
+- **Integración nativa con OpenCode:** Cloudflare aparece en el diálogo de conexión de integraciones y en `opencode auth list`. Puedes conectar, cambiar de credencial y desconectar desde la interfaz de OpenCode; los cambios se sincronizan automáticamente con el plugin.
 - **Almacenamiento seguro:** `~/.config/opencode/cloudflare/auth.json` con permisos `0600` (carpeta `0700`), secretos siempre enmascarados en salidas.
 - **CLI con entrada oculta** (`opencode-cloudflare conectar`) para pegar tokens sin que queden en el historial de la terminal ni del chat.
 - **16 herramientas** para el agente (`cloudflare_*`) con Code Mode.
@@ -83,6 +84,21 @@ opencode-cloudflare version
 
 ## Conectar tu cuenta
 
+### Desde la interfaz de OpenCode (recomendado)
+
+El plugin registra **Cloudflare** como integración nativa de OpenCode:
+
+1. Abre el diálogo de conexión de integraciones de OpenCode (el botón/aviso de conectar del inicio o el comando **Conectar proveedor** / **Connect provider**) y busca **Cloudflare** en el grupo **Servicios**.
+2. Elige **Tipo de autenticación**: `API Token (recomendado)` o `Global API Key + email`.
+3. Si eliges Global API Key, escribe el **Email de Cloudflare** cuando aparezca el campo.
+4. Pega la credencial en el campo de clave y confirma.
+5. La credencial queda guardada en el almacén de OpenCode (visible en `opencode auth list`) y se sincroniza automáticamente con `~/.config/opencode/cloudflare/auth.json` para que las herramientas y el CLI la usen.
+6. Para **desconectar**, elimina la conexión de Cloudflare desde ese mismo diálogo; el plugin borra `auth.json` automáticamente.
+
+> La sincronización es automática al arrancar el plugin y ante eventos de credenciales (`credential.updated` / `credential.switched`). Si conectas o desconectas desde el CLI, hazlo también en la interfaz si quieres mantener ambos lados alineados.
+
+### Desde la terminal
+
 Ejecuta en una **terminal** (la entrada de secretos es oculta):
 
 ```sh
@@ -127,9 +143,9 @@ Para Workers + Pages + DNS, crea un token en **Cloudflare Dashboard → My Profi
 | Comando | Descripción |
 | --- | --- |
 | `/cloudflare-estado` | Estado de la conexión, cuenta activa, cuentas accesibles y verificación. |
-| `/cloudflare-conectar` | Flujo seguro de conexión (usa variables de entorno si existen; si no, indica cómo conectar en terminal). |
+| `/cloudflare-conectar` | Flujo seguro de conexión (usa variables de entorno si existen; si no, indica cómo conectar desde la interfaz de OpenCode o en terminal). |
 | `/cloudflare-configurar` | Muestra cuentas/activa e indica cómo cambiarla o reconectar. |
-| `/cloudflare-desconectar` | Elimina las credenciales globales guardadas. |
+| `/cloudflare-desconectar` | Elimina las credenciales globales guardadas (avisa si queda una credencial activa en la interfaz de OpenCode). |
 
 ---
 
@@ -138,7 +154,7 @@ Para Workers + Pages + DNS, crea un token en **Cloudflare Dashboard → My Profi
 | Herramienta | Descripción |
 | --- | --- |
 | `cloudflare_auth_status` | Estado de conexión, credenciales enmascaradas, cuenta activa y verificación. |
-| `cloudflare_auth_connect` | Verifica y guarda credenciales globales (prefiere CLI/variables de entorno). |
+| `cloudflare_auth_connect` | Verifica y guarda credenciales globales (prefiere interfaz de OpenCode, CLI o variables de entorno). |
 | `cloudflare_account_select` | Selecciona la cuenta activa por ID o nombre. |
 | `cloudflare_auth_disconnect` | Borra las credenciales guardadas (pide permiso). |
 | `cloudflare_project_detect` | Detecta si un proyecto es Worker o Pages, nombre, entrypoint, salida y `wrangler.*`. |
@@ -244,7 +260,7 @@ opencode-cloudflare deploy --tipo workers --proyecto . --env API_URL=https://api
 
 - Los secretos nunca se imprimen en claras: el CLI y las herramientas los enmascaran (`ab12…yz90`).
 - El archivo de credenciales se escribe de forma atómica con permisos `0600`; la carpeta con `0700`.
-- **No pegues tokens en el chat**: quedarían en el historial de la sesión. Usa `opencode-cloudflare conectar` o variables de entorno.
+- **No pegues tokens en el chat**: quedarían en el historial de la sesión. Usa el diálogo de integraciones de OpenCode, `opencode-cloudflare conectar` o variables de entorno.
 - `cloudflare_auth_connect` acepta secretos como parámetros por flexibilidad, pero devuelve una nota de seguridad avisando de que quedan en el historial.
 - Las escrituras (`dns_create/update/delete`, `deploy`, `auth_disconnect`, `api_request` no-GET) pasan por `ctx.permission.assert`.
 - `cloudflare_api_request` solo permite `https://api.cloudflare.com/client/v4/...`, rechaza `..` y métodos no soportados.
@@ -260,6 +276,7 @@ opencode-cloudflare deploy --tipo workers --proyecto . --env API_URL=https://api
 ├── cli.mjs                  # CLI interactivo/JSON
 ├── lib/
 │   ├── auth.mjs             # Resolución y guardado de credenciales
+│   ├── integration.mjs      # Integración nativa OpenCode y sincronización de credenciales
 │   ├── api.mjs              # Cliente API v4 (zonas, DNS, Workers, Pages, raw)
 │   ├── config.mjs           # wrangler.toml/jsonc, detección de proyectos, MIME
 │   └── deploy.mjs           # Despliegue directo Workers y Pages
@@ -294,6 +311,8 @@ Las pruebas no usan credenciales reales: levantan un servidor HTTP local que imi
 - API cruda con sustitución de `{account_id}` y rechazo de hosts/métodos/rutas inválidas.
 - Despliegue de Worker: bundle `esbuild`, metadata, bindings y subdominio.
 - Despliegue de Pages: creación de proyecto, hashes BLAKE3, upload en base64, manifest, `_redirects` y deployment.
+
+La integración con la interfaz de OpenCode se verificó contra el servidor local real: registro en `/api/integration`, formulario `authType`/`email`, conexión con API Token y Global API Key, cambio de credencial activa y desconexión con sincronización automática de `auth.json`.
 
 ---
 

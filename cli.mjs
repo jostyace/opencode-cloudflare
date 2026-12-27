@@ -21,7 +21,7 @@ import {
 } from "./lib/api.mjs"
 import { deployAuto, detectDeployTarget } from "./lib/deploy.mjs"
 
-const VERSION = "1.0.0"
+const VERSION = "1.1.0"
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 const HELP = `opencode-cloudflare ${VERSION} — Cloudflare global para OpenCode
@@ -38,6 +38,9 @@ Comandos:
   ruta | path              Muestra dónde se guardan las credenciales
   ayuda | help             Muestra esta ayuda
   version                  Muestra la versión
+
+También puedes conectar y desconectar desde la interfaz de OpenCode:
+  Diálogo Conectar/Integraciones → Servicios → Cloudflare (se sincroniza con este CLI).
 
 Opciones de conectar:
   --tipo <api_token|global_key>   Tipo de autenticación
@@ -222,7 +225,8 @@ function printStatusText(status) {
   if (!status.connected) {
     out("Cloudflare: NO conectado")
     out('')
-    out("Para conectar, ejecuta en una terminal:")
+    out("Para conectar puedes usar la interfaz de OpenCode (Conectar/Integraciones → Cloudflare)")
+    out("o ejecutar en una terminal:")
     out("  opencode-cloudflare conectar")
     out("")
     out("También puedes definir CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).")
@@ -449,6 +453,7 @@ async function cmdDisconnect(args) {
   if (result.stillConnectedViaEnv) {
     out("⚠️  Aún hay credenciales activas en variables de entorno (CLOUDFLARE_API_TOKEN o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).")
   }
+  out("  Si conectaste desde la interfaz de OpenCode, desconecta también allí la integración Cloudflare para que no se vuelva a importar.")
   out(`  Credenciales guardadas en: ${authFilePath()}`)
 }
 

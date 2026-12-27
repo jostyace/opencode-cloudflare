@@ -23,6 +23,12 @@ import {
   deployWorker,
 } from "./lib/deploy.mjs"
 import { sanitizePagesName, sanitizeWorkerName } from "./lib/config.mjs"
+import {
+  hasActiveCloudflareConnection,
+  registerCloudflareIntegration,
+  syncCloudflareAuthFromOpenCode,
+  watchCloudflareCredentials,
+} from "./lib/integration.mjs"
 
 const NAMESPACE = "cloudflare"
 
@@ -48,8 +54,9 @@ function cmdAuthStatusText(status) {
     return [
       "Cloudflare: NO conectado.",
       "",
-      "Para conectar de forma segura, ejecuta en la terminal:",
-      "  opencode-cloudflare conectar",
+      "Para conectar de forma segura:",
+      "  • Interfaz de OpenCode: abre Conectar/Integraciones → Cloudflare (Servicios) y completa el formulario.",
+      "  • Terminal: ejecuta `opencode-cloudflare conectar` (entrada oculta).",
       "",
       "(También puedes usar `!opencode-cloudflare conectar` desde el prompt, o definir CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).",
     ].join("\n")
@@ -125,7 +132,7 @@ function buildContextTools(ctx) {
     {
       name: "auth_connect",
       description:
-        "Conecta y guarda credenciales globales de Cloudflare. Prefiere SIEMPRE que el usuario ejecute `opencode-cloudflare conectar` en una terminal (entrada oculta) o use variables de entorno CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY; si se pasan secretos como parámetros quedarán en el historial de la conversación. Verifica las credenciales, lista cuentas y guarda en ~/.config/opencode/cloudflare/auth.json (permisos 0600).",
+        "Conecta y guarda credenciales globales de Cloudflare. Prefiere SIEMPRE que el usuario use la interfaz de OpenCode (diálogo Conectar/Integraciones → Cloudflare), ejecute `opencode-cloudflare conectar` en una terminal (entrada oculta) o use variables de entorno CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY; si se pasan secretos como parámetros quedarán en el historial de la conversación. Verifica las credenciales, lista cuentas y guarda en ~/.config/opencode/cloudflare/auth.json (permisos 0600).",
       input: {
         type: "object",
         properties: {
@@ -158,7 +165,7 @@ function buildContextTools(ctx) {
               return ok({
                 connected: false,
                 instructions:
-                  "No hay credenciales en los parámetros ni en variables de entorno. Pide al usuario que ejecute en la terminal: opencode-cloudflare conectar (entrada oculta del token). También puede usar !opencode-cloudflare conectar en el prompt o exportar CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY). No le pidas que pegue el token en el chat salvo que él lo decida.",
+                  "No hay credenciales en los parámetros ni en variables de entorno. Pide al usuario que conéctese desde la interfaz de OpenCode (diálogo Conectar/Integraciones → Servicios → Cloudflare) o que ejecute en la terminal: opencode-cloudflare conectar (entrada oculta del token). También puede usar !opencode-cloudflare conectar en el prompt o exportar CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY). No le pidas que pegue el token en el chat salvo que él lo decida.",
               })
             }
             payload = {
@@ -201,7 +208,7 @@ function buildContextTools(ctx) {
           }
           if (hasExplicit) {
             result.securityNote =
-              "Los secretos enviados como parámetros de herramienta quedan en el historial de la sesión. Si fue una prueba, considera rotar el token; para uso normal usa `opencode-cloudflare conectar`."
+              "Los secretos enviados como parámetros de herramienta quedan en el historial de la sesión. Si fue una prueba, considera rotar el token; para uso normal usa el diálogo Conectar/Integraciones de OpenCode o `opencode-cloudflare conectar`."
           }
           return ok(result)
         } catch (error) {
@@ -235,12 +242,18 @@ function buildContextTools(ctx) {
     {
       name: "auth_disconnect",
       description:
-        "Elimina las credenciales globales almacenadas de Cloudflare (~/.config/opencode/cloudflare/auth.json). Pide confirmación al usuario antes si no lo ha pedido explícitamente. No borra variables de entorno.",
+        "Elimina las credenciales globales almacenadas de Cloudflare (~/.config/opencode/cloudflare/auth.json). Pide confirmación al usuario antes si no lo ha pedido explícitamente. No borra variables de entorno ni la credencial guardada en la configuración de integraciones de OpenCode (indica al usuario desconectarla allí si existe).",
       input: { type: "object", properties: {}, additionalProperties: false },
       execute: async (input, context) => {
         try {
           await assertPermission(context, "cloudflare_disconnect", ["cloudflare-auth"], ["cloudflare-auth"])
-          return ok(disconnectCloudflare())
+          const result = disconnectCloudflare()
+          if (await hasActiveCloudflareConnection(ctx)) {
+            result.opencodeCredentialActive = true
+            result.warning =
+              "También hay una credencial activa en la configuración de integraciones de OpenCode. Desconéctala desde el diálogo Conectar/Integraciones o con `opencode auth logout` para que no se vuelva a importar."
+          }
+          return ok(result)
         } catch (error) {
           return fail(error)
         }
@@ -705,10 +718,14 @@ function commandTools(ctx) {
             text = [
               "🔐 Para conectar Cloudflare de forma segura:",
               "",
-              "1. Abre la terminal de OpenCode (o escribe `!opencode-cloudflare conectar` en el prompt).",
-              "2. Ejecuta: opencode-cloudflare conectar",
-              "3. Elige API Token (recomendado) o Global API Key + email y pega la credencial; la entrada no se muestra.",
-              "4. Si tienes varias cuentas, selecciona la activa cuando te lo pida.",
+              "Opción A — Interfaz de OpenCode (recomendado):",
+              "  Abre el diálogo Conectar/Integraciones → Servicios → Cloudflare, elige API Token o Global API Key + email y completa el formulario. La credencial se sincroniza automáticamente con el plugin.",
+              "",
+              "Opción B — Terminal:",
+              "  1. Abre la terminal de OpenCode (o escribe `!opencode-cloudflare conectar` en el prompt).",
+              "  2. Ejecuta: opencode-cloudflare conectar",
+              "  3. Elige API Token (recomendado) o Global API Key + email y pega la credencial; la entrada no se muestra.",
+              "  4. Si tienes varias cuentas, selecciona la activa cuando te lo pida.",
               "",
               "La configuración se guarda globalmente en ~/.config/opencode/cloudflare/auth.json (permisos 0600) y sirve para todos los proyectos.",
               "",
@@ -732,7 +749,7 @@ function commandTools(ctx) {
           const stored = loadStoredAuth()
           if (!stored) {
             const status = await statusCloudflare({ verify: false })
-            text = `No hay credenciales guardadas globalmente.\n\n${cmdAuthStatusText(status)}\n\nEjecuta en la terminal: opencode-cloudflare conectar`
+            text = `No hay credenciales guardadas globalmente.\n\n${cmdAuthStatusText(status)}`
           } else {
             const accounts = await listAccounts(stored)
             if (!accounts.length) {
@@ -775,6 +792,11 @@ function commandTools(ctx) {
           if (result.stillConnectedViaEnv) {
             lines.push("⚠️ Aún hay credenciales activas en variables de entorno (CLOUDFLARE_API_TOKEN o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).")
           }
+          if (await hasActiveCloudflareConnection(ctx)) {
+            lines.push(
+              "⚠️ También hay una credencial activa en la configuración de integraciones de OpenCode. Desconéctala desde el diálogo Conectar/Integraciones para que no se vuelva a importar.",
+            )
+          }
           text = lines.join("\n")
         } catch (error) {
           text = `❌ Error desconectando Cloudflare: ${error?.message || error}`
@@ -789,6 +811,10 @@ export default Plugin.define({
   id: "cloudflare",
   async setup(ctx) {
     console.log(`[cloudflare] loaded in OpenCode ${ctx.app?.version || "?"}`)
+    await registerCloudflareIntegration(ctx)
+    const synced = await syncCloudflareAuthFromOpenCode(ctx, { onEmpty: "keep" })
+    if (synced.status === "synced") console.log("[cloudflare] credencial activa importada desde OpenCode")
+    const stopWatchingCredentials = watchCloudflareCredentials(ctx)
     const tools = buildContextTools(ctx)
     await ctx.tool.transform((editor) => {
       editor.namespace({
@@ -809,5 +835,8 @@ export default Plugin.define({
     await ctx.command.transform((editor) => {
       for (const command of commands) editor.add(command)
     })
+    return () => {
+      stopWatchingCredentials()
+    }
   },
 })

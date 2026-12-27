@@ -6,9 +6,9 @@ Workers, Pages, domains/DNS, and the full Cloudflare API v4.
 ## Tools (namespace `cloudflare`)
 
 - `cloudflare_auth_status` — check connection, auth type, masked credentials, active account and accessible accounts.
-- `cloudflare_auth_connect` — verify & store global credentials (prefer env vars or the hidden CLI prompt; passing secrets as tool parameters leaves them in session history).
+- `cloudflare_auth_connect` — verify & store global credentials (prefer the OpenCode integrations dialog, env vars, or the hidden CLI prompt; passing secrets as tool parameters leaves them in session history).
 - `cloudflare_account_select` — select the active account by ID or name.
-- `cloudflare_auth_disconnect` — delete stored global credentials (asks permission).
+- `cloudflare_auth_disconnect` — delete stored global credentials (asks permission; warns if an OpenCode UI credential remains active).
 - `cloudflare_project_detect` — inspect a project locally: Workers vs Pages, suggested name, entrypoint, output dir, `wrangler.*`.
 - `cloudflare_zones_list` — list zones/domains.
 - `cloudflare_dns_list` / `cloudflare_dns_create` / `cloudflare_dns_update` / `cloudflare_dns_delete` — manage DNS records (mutations ask permission).
@@ -20,20 +20,20 @@ Workers, Pages, domains/DNS, and the full Cloudflare API v4.
 ## Slash Commands
 
 - `/cloudflare-estado` — shows connection status and accounts.
-- `/cloudflare-conectar` — secure connect flow (uses env vars if present, otherwise gives terminal instructions).
+- `/cloudflare-conectar` — secure connect flow (uses env vars if present, otherwise gives instructions for the OpenCode integrations dialog and the terminal CLI).
 - `/cloudflare-configurar` — shows accounts/active account and how to switch or reconnect.
-- `/cloudflare-desconectar` — deletes stored credentials.
+- `/cloudflare-desconectar` — deletes stored credentials (warns if an OpenCode UI credential remains active).
 
 ## Secure Credential Handling (Mandatory)
 
 1. Credentials are stored globally at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`). Never print or echo the token, Global API Key, or full file contents in chat/tool output.
-2. **Never ask the user to paste a token or Global API Key into the chat** unless they insist. Direct them to run in a terminal:
+2. **Never ask the user to paste a token or Global API Key into the chat** unless they insist. Direct them either to OpenCode's native integrations dialog (**Conectar/Integraciones → Servicios → Cloudflare**, with `authType` API Token or Global API Key + email; changes sync automatically to `auth.json`) or to run in a terminal:
    ```sh
    opencode-cloudflare conectar
    ```
    (From the prompt they can also use `!opencode-cloudflare conectar`.) Hidden input is supported there.
 3. Preferred auth: API Token. Support both API Token and Global API Key + email. Env fallbacks: `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_EMAIL` + `CLOUDFLARE_GLOBAL_API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID`.
-4. If `cloudflare_auth_status` shows not connected, guide the user to connect instead of guessing credentials.
+4. If `cloudflare_auth_status` shows not connected, guide the user to connect (integrations dialog or CLI) instead of guessing credentials. The native integration also appears in `opencode auth list` as `Cloudflare`; disconnecting it in the UI deletes `auth.json`. CLI/`/cloudflare-desconectar` cannot delete OpenCode-stored credentials, so mention disconnecting there too if a UI credential is active.
 
 ## Deployment Workflow
 
@@ -61,5 +61,7 @@ opencode-cloudflare desconectar            # remove stored credentials
 opencode-cloudflare deploy [--tipo auto|workers|pages] [--proyecto DIR] [--build] [--dry-run] [--json]
 opencode-cloudflare ruta                   # show credential file location
 ```
+
+`opencode auth list` shows the `Cloudflare` integration stored by the OpenCode UI; credentials added there sync into `auth.json` and are removed from it when disconnected in the UI.
 
 Plugin source lives in `~/.config/opencode/plugins/cloudflare/`; never modify `/data/user/0/com.oc.ide/files/runtime/bin/`.

@@ -1,7 +1,7 @@
 {
   "name": "opencode-cloudflare-plugin",
-  "version": "1.0.0",
-  "description": "Global Cloudflare plugin for OpenCode V2: Workers, Pages, DNS, zones and raw API with API Token or Global API Key auth.",
+  "version": "1.1.0",
+  "description": "Global Cloudflare plugin for OpenCode V2: native integrations UI, Workers, Pages, DNS, zones and raw API with API Token or Global API Key auth.",
   "type": "module",
   "private": true,
   "license": "MIT",
