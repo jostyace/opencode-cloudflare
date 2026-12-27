@@ -1,0 +1,12 @@
+{
+  "name": "opencode-cloudflare-tools",
+  "version": "1.0.0",
+  "description": "Runtime dependencies for the OpenCode Cloudflare plugin (esbuild bundler, BLAKE3, TOML parser).",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@noble/hashes": "^2.5.1",
+    "esbuild": "^0.28.2",
+    "smol-toml": "^1.9.1"
+  }
+}

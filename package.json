@@ -1,0 +1,25 @@
+{
+  "name": "opencode-cloudflare-plugin",
+  "version": "1.0.0",
+  "description": "Global Cloudflare plugin for OpenCode V2: Workers, Pages, DNS, zones and raw API with API Token or Global API Key auth.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "cloudflare",
+    "workers",
+    "pages",
+    "dns"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "npm --prefix tools install --no-audit --no-fund && node scripts/build-vendor.mjs",
+    "build:vendor": "node scripts/build-vendor.mjs",
+    "test": "node test/mock-test.mjs",
+    "install:plugin": "sh scripts/install.sh"
+  }
+}

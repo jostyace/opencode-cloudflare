@@ -1,0 +1,10 @@
+#!/system/bin/sh
+export PREFIX="${PREFIX:-/data/user/0/com.oc.ide/files/usr}"
+export HOME="${HOME:-/data/user/0/com.oc.ide/files}"
+export PATH="$PREFIX/bin:$HOME/runtime/bin:$HOME/.local/bin:$PATH"
+PLUGIN_DIR="${OPENCODE_CLOUDFLARE_PLUGIN_DIR:-$HOME/.config/opencode/plugins/cloudflare}"
+if command -v node >/dev/null 2>&1; then
+  exec node "$PLUGIN_DIR/cli.mjs" "$@"
+fi
+echo "opencode-cloudflare: no se encontró node en PATH ($PATH)" >&2
+exit 127
