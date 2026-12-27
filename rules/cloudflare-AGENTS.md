@@ -27,7 +27,7 @@ Workers, Pages, domains/DNS, and the full Cloudflare API v4.
 ## Secure Credential Handling (Mandatory)
 
 1. Credentials are stored globally at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`). Never print or echo the token, Global API Key, or full file contents in chat/tool output.
-2. **Never ask the user to paste a token or Global API Key into the chat** unless they insist. Direct them either to OpenCode's native integrations dialog (**Conectar/Integraciones → Servicios → Cloudflare**, with `authType` API Token or Global API Key + email; changes sync automatically to `auth.json`) or to run in a terminal:
+2. **Never ask the user to paste a token or Global API Key into the chat** unless they insist. Direct them either to OpenCode's native integrations dialog (**Conectar/Integraciones → Servicios → Cloudflare**, where the **Abrir** button opens Cloudflare's official token-creation screen with Workers/Pages/DNS/zone/account permissions pre-selected; `authType` API Token or Global API Key + email; changes sync automatically to `auth.json`) or to run in a terminal:
    ```sh
    opencode-cloudflare conectar
    ```

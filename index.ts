@@ -55,7 +55,7 @@ function cmdAuthStatusText(status) {
       "Cloudflare: NO conectado.",
       "",
       "Para conectar de forma segura:",
-      "  • Interfaz de OpenCode: abre Conectar/Integraciones → Cloudflare (Servicios) y completa el formulario.",
+      "  • Interfaz de OpenCode: abre Conectar/Integraciones → Cloudflare (Servicios), pulsa «Abrir» para crear el API Token con permisos preconfigurados y completa el formulario.",
       "  • Terminal: ejecuta `opencode-cloudflare conectar` (entrada oculta).",
       "",
       "(También puedes usar `!opencode-cloudflare conectar` desde el prompt, o definir CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).",
@@ -132,7 +132,7 @@ function buildContextTools(ctx) {
     {
       name: "auth_connect",
       description:
-        "Conecta y guarda credenciales globales de Cloudflare. Prefiere SIEMPRE que el usuario use la interfaz de OpenCode (diálogo Conectar/Integraciones → Cloudflare), ejecute `opencode-cloudflare conectar` en una terminal (entrada oculta) o use variables de entorno CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY; si se pasan secretos como parámetros quedarán en el historial de la conversación. Verifica las credenciales, lista cuentas y guarda en ~/.config/opencode/cloudflare/auth.json (permisos 0600).",
+        "Conecta y guarda credenciales globales de Cloudflare. Prefiere SIEMPRE que el usuario use la interfaz de OpenCode (diálogo Conectar/Integraciones → Cloudflare, botón «Abrir» para crear el API Token con permisos preconfigurados), ejecute `opencode-cloudflare conectar` en una terminal (entrada oculta) o use variables de entorno CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY; si se pasan secretos como parámetros quedarán en el historial de la conversación. Verifica las credenciales, lista cuentas y guarda en ~/.config/opencode/cloudflare/auth.json (permisos 0600).",
       input: {
         type: "object",
         properties: {
@@ -165,7 +165,7 @@ function buildContextTools(ctx) {
               return ok({
                 connected: false,
                 instructions:
-                  "No hay credenciales en los parámetros ni en variables de entorno. Pide al usuario que conéctese desde la interfaz de OpenCode (diálogo Conectar/Integraciones → Servicios → Cloudflare) o que ejecute en la terminal: opencode-cloudflare conectar (entrada oculta del token). También puede usar !opencode-cloudflare conectar en el prompt o exportar CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY). No le pidas que pegue el token en el chat salvo que él lo decida.",
+                  "No hay credenciales en los parámetros ni en variables de entorno. Pide al usuario que conéctese desde la interfaz de OpenCode (diálogo Conectar/Integraciones → Servicios → Cloudflare, donde puede pulsar «Abrir» para crear el token con permisos preconfigurados) o que ejecute en la terminal: opencode-cloudflare conectar (entrada oculta del token). También puede usar !opencode-cloudflare conectar en el prompt o exportar CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY). No le pidas que pegue el token en el chat salvo que él lo decida.",
               })
             }
             payload = {
@@ -719,7 +719,7 @@ function commandTools(ctx) {
               "🔐 Para conectar Cloudflare de forma segura:",
               "",
               "Opción A — Interfaz de OpenCode (recomendado):",
-              "  Abre el diálogo Conectar/Integraciones → Servicios → Cloudflare, elige API Token o Global API Key + email y completa el formulario. La credencial se sincroniza automáticamente con el plugin.",
+              "  Abre el diálogo Conectar/Integraciones → Servicios → Cloudflare. Pulsa «Abrir» para ir al panel de Cloudflare con los permisos de Workers, Pages, DNS, zona y cuenta ya seleccionados; crea el token, cópialo, vuelve y completa el formulario. La credencial se sincroniza automáticamente con el plugin.",
               "",
               "Opción B — Terminal:",
               "  1. Abre la terminal de OpenCode (o escribe `!opencode-cloudflare conectar` en el prompt).",

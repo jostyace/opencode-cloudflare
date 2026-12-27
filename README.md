@@ -90,10 +90,19 @@ El plugin registra **Cloudflare** como integración nativa de OpenCode:
 
 1. Abre el diálogo de conexión de integraciones de OpenCode (el botón/aviso de conectar del inicio o el comando **Conectar proveedor** / **Connect provider**) y busca **Cloudflare** en el grupo **Servicios**.
 2. Elige **Tipo de autenticación**: `API Token (recomendado)` o `Global API Key + email`.
-3. Si eliges Global API Key, escribe el **Email de Cloudflare** cuando aparezca el campo.
-4. Pega la credencial en el campo de clave y confirma.
-5. La credencial queda guardada en el almacén de OpenCode (visible en `opencode auth list`) y se sincroniza automáticamente con `~/.config/opencode/cloudflare/auth.json` para que las herramientas y el CLI la usen.
-6. Para **desconectar**, elimina la conexión de Cloudflare desde ese mismo diálogo; el plugin borra `auth.json` automáticamente.
+3. En el paso **Abrir Cloudflare y crear el API Token**, pulsa **Abrir** (o **Open**): se abre el panel oficial de Cloudflare en la pantalla de creación de token con estos permisos ya seleccionados:
+   - `Workers Scripts: Edit`
+   - `Cloudflare Pages: Edit`
+   - `Zone: Read`
+   - `DNS: Edit`
+   - `Account Settings: Read`
+   El nombre del token aparece pre-rellenado como `OpenCode Cloudflare` y el ámbito es todas las cuentas/zonas (`accountId=*`, `zoneId=all`). Pulsa **Crear token** en Cloudflare, copia el token y vuelve a OpenCode. Si el navegador no se abre, la interfaz muestra el enlace completo para copiarlo.
+4. Vuelve a OpenCode, pulsa **He completado** y pega la credencial en el campo de clave.
+5. Si elegiste Global API Key, escribe el **Email de Cloudflare** cuando aparezca el campo (la Global API Key también se puede copiar desde esa misma página de API Tokens).
+6. La credencial queda guardada en el almacén de OpenCode (visible en `opencode auth list`) y se sincroniza automáticamente con `~/.config/opencode/cloudflare/auth.json` para que las herramientas y el CLI la usen.
+7. Para **desconectar**, elimina la conexión de Cloudflare desde ese mismo diálogo; el plugin borra `auth.json` automáticamente.
+
+> **Sobre el flujo OAuth tipo Antigravity/MCP:** el servidor MCP oficial de Cloudflare (`mcp.cloudflare.com`) usa OAuth con su propio cliente y devuelve un token para ese servidor MCP. Este plugin usa la API REST v4 de Cloudflare (Workers, Pages, DNS), por lo que utiliza el flujo oficial de **API token template URL** de Cloudflare: abre la misma pantalla de concesión/creación de permisos con todo pre-seleccionado. Cloudflare no permite que un plugin local obtenga automáticamente el token recién creado sin registrar un cliente OAuth propio; por eso se copia una vez y OpenCode lo guarda de forma segura.
 
 > La sincronización es automática al arrancar el plugin y ante eventos de credenciales (`credential.updated` / `credential.switched`). Si conectas o desconectas desde el CLI, hazlo también en la interfaz si quieres mantener ambos lados alineados.
 

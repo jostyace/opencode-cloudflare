@@ -27,6 +27,7 @@ const importLocal = (rel) => import(pathToFileURL(join(ROOT, rel)).href)
 const authMod = await importLocal("lib/auth.mjs")
 const api = await importLocal("lib/api.mjs")
 const deploy = await importLocal("lib/deploy.mjs")
+const integration = await importLocal("lib/integration.mjs")
 
 // Fixtures
 const workerProj = join(FIX, "worker")
@@ -387,6 +388,29 @@ try {
     hostErr = e
   }
   check("raw api rejects foreign host", hostErr && /api\.cloudflare\.com/.test(hostErr.message))
+
+  // 10. Native integration form (token template URL opens Cloudflare with permissions prefilled)
+  const tpl = new URL(integration.CLOUDFLARE_TOKEN_TEMPLATE_URL)
+  const perms = JSON.parse(tpl.searchParams.get("permissionGroupKeys") || "[]")
+  check(
+    "token template url",
+    tpl.hostname === "dash.cloudflare.com" &&
+      tpl.pathname === "/profile/api-tokens" &&
+      tpl.searchParams.get("accountId") === "*" &&
+      tpl.searchParams.get("zoneId") === "all" &&
+      perms.some((p) => p.key === "workers_scripts" && p.type === "edit") &&
+      perms.some((p) => p.key === "page" && p.type === "edit") &&
+      perms.some((p) => p.key === "zone" && p.type === "read") &&
+      perms.some((p) => p.key === "dns" && p.type === "edit") &&
+      perms.some((p) => p.key === "account_settings" && p.type === "read"),
+    perms,
+  )
+  const external = integration.CLOUDFLARE_AUTH_FORM.find((f) => f.type === "external")
+  check(
+    "integration external button",
+    Boolean(external && external.url === integration.CLOUDFLARE_TOKEN_TEMPLATE_URL && external.key && external.title),
+    external,
+  )
 } finally {
   globalThis.fetch = realFetch
   server.close()

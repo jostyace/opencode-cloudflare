@@ -21,7 +21,7 @@ import {
 } from "./lib/api.mjs"
 import { deployAuto, detectDeployTarget } from "./lib/deploy.mjs"
 
-const VERSION = "1.1.0"
+const VERSION = "1.2.0"
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 const HELP = `opencode-cloudflare ${VERSION} — Cloudflare global para OpenCode
@@ -40,7 +40,9 @@ Comandos:
   version                  Muestra la versión
 
 También puedes conectar y desconectar desde la interfaz de OpenCode:
-  Diálogo Conectar/Integraciones → Servicios → Cloudflare (se sincroniza con este CLI).
+  Diálogo Conectar/Integraciones → Servicios → Cloudflare.
+  El botón «Abrir» lleva al panel de Cloudflare con los permisos preconfigurados
+  y la credencial se sincroniza automáticamente con este CLI.
 
 Opciones de conectar:
   --tipo <api_token|global_key>   Tipo de autenticación
@@ -225,8 +227,8 @@ function printStatusText(status) {
   if (!status.connected) {
     out("Cloudflare: NO conectado")
     out('')
-    out("Para conectar puedes usar la interfaz de OpenCode (Conectar/Integraciones → Cloudflare)")
-    out("o ejecutar en una terminal:")
+    out("Para conectar puedes usar la interfaz de OpenCode (Conectar/Integraciones → Cloudflare,")
+    out("botón «Abrir» para crear el token con permisos preconfigurados) o ejecutar en una terminal:")
     out("  opencode-cloudflare conectar")
     out("")
     out("También puedes definir CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).")
