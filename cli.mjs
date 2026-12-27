@@ -21,7 +21,7 @@ import {
 } from "./lib/api.mjs"
 import { deployAuto, detectDeployTarget } from "./lib/deploy.mjs"
 
-const VERSION = "1.2.0"
+const VERSION = "2.0.0"
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 const HELP = `opencode-cloudflare ${VERSION} — Cloudflare global para OpenCode
@@ -29,8 +29,13 @@ const HELP = `opencode-cloudflare ${VERSION} — Cloudflare global para OpenCode
 Uso:
   opencode-cloudflare <comando> [opciones]
 
+Autenticación recomendada (OAuth MCP):
+  En OpenCode abre Conectar/Integraciones → cloudflare-api → OAuth y autoriza
+  en la pantalla oficial de Cloudflare (elige «Full access»). La sesión se
+  sincroniza con auth.json y este CLI puede seguir usándola.
+
 Comandos:
-  conectar | connect       Verifica y guarda credenciales globales de Cloudflare (entrada oculta)
+  conectar | connect       Verifica y guarda credenciales API Token/Global Key (entrada oculta)
   configurar | configure   Selecciona la cuenta activa (o actualiza credenciales)
   estado | status          Muestra el estado de la conexión y las cuentas
   desconectar | disconnect Elimina las credenciales guardadas
@@ -206,7 +211,9 @@ function printJson(value) {
 }
 
 function fmtAuthType(authType) {
-  return authType === "global_key" ? "Global API Key + email" : "API Token"
+  if (authType === "global_key") return "Global API Key + email"
+  if (authType === "oauth") return "OAuth MCP (Cloudflare API MCP)"
+  return "API Token"
 }
 
 function fmtSource(source) {
@@ -227,17 +234,25 @@ function printStatusText(status) {
   if (!status.connected) {
     out("Cloudflare: NO conectado")
     out('')
-    out("Para conectar puedes usar la interfaz de OpenCode (Conectar/Integraciones → Cloudflare,")
-    out("botón «Abrir» para crear el token con permisos preconfigurados) o ejecutar en una terminal:")
-    out("  opencode-cloudflare conectar")
+    out("Para conectar puedes usar la interfaz de OpenCode:")
+    out("  OAuth MCP (recomendado): Conectar/Integraciones → cloudflare-api → OAuth")
+    out("  (se abre la pantalla oficial de Cloudflare; elige «Full access»).")
+    out("  API Token / Global Key: Conectar/Integraciones → Cloudflare → «Abrir».")
+    out("O ejecutar en una terminal: opencode-cloudflare conectar")
     out("")
     out("También puedes definir CLOUDFLARE_API_TOKEN (o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).")
     return
   }
   const auth = status.auth || {}
   out("Cloudflare: conectado")
-  out(`  Autenticación: ${fmtAuthType(auth.authType)} (${fmtSource(auth.source)})`)
-  if (auth.authType === "api_token") {
+  out(`  Autenticación: ${fmtAuthType(auth.authType)} (${auth.source === "oauth" || auth.authType === "oauth" ? "OpenCode MCP OAuth" : fmtSource(auth.source)})`)
+  if (auth.authType === "oauth") {
+    const cred = auth.credential || {}
+    out(`  Sesión OAuth: ${cred.accessToken || "(oculta)"}`)
+    if (cred.expiresAt) out(`  Expira: ${new Date(cred.expiresAt).toISOString()}`)
+    if (cred.scope) out(`  Permisos: ${cred.scope}`)
+    if (cred.email) out(`  Email: ${maskEmail(cred.email)}`)
+  } else if (auth.authType === "api_token") {
     out(`  Token: ${auth.credential}`)
   } else {
     const cred = auth.credential || {}
@@ -249,7 +264,7 @@ function printStatusText(status) {
   if (auth.note) out(`  Nota: ${auth.note}`)
   if (status.verification) {
     const v = status.verification
-    const extra = v.expiresOn ? `, expira ${v.expiresOn}` : ""
+    const extra = v.expiresOn ? `, expira ${v.expiresOn}` : v.email ? `, ${v.email}` : ""
     out(`  Verificación: OK (${v.status}${extra})`)
   } else if (status.verificationError) {
     out(`  Verificación: ERROR — ${status.verificationError}`)
@@ -342,7 +357,8 @@ async function cmdConnect(args) {
       )
     }
     out("¿Cómo quieres autenticarte en Cloudflare?")
-    out("  1) API Token (recomendado)")
+    out("  (Recomendado: OAuth MCP desde la interfaz de OpenCode → Conectar/Integraciones → cloudflare-api)")
+    out("  1) API Token")
     out("  2) Global API Key + email")
     const choice = (await ask("Elige 1 o 2 [1]: ")) || "1"
     authType = choice === "2" ? "global_key" : "api_token"
@@ -455,7 +471,7 @@ async function cmdDisconnect(args) {
   if (result.stillConnectedViaEnv) {
     out("⚠️  Aún hay credenciales activas en variables de entorno (CLOUDFLARE_API_TOKEN o CLOUDFLARE_EMAIL + CLOUDFLARE_GLOBAL_API_KEY).")
   }
-  out("  Si conectaste desde la interfaz de OpenCode, desconecta también allí la integración Cloudflare para que no se vuelva a importar.")
+  out("  Si conectaste desde la interfaz de OpenCode, desconecta también allí la integración (cloudflare-api OAuth MCP o Cloudflare) para que no se vuelva a importar.")
   out(`  Credenciales guardadas en: ${authFilePath()}`)
 }
 

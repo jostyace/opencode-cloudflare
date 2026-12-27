@@ -3,10 +3,15 @@
 When the `cloudflare` plugin is enabled, you have global Cloudflare access for all projects:
 Workers, Pages, domains/DNS, and the full Cloudflare API v4.
 
+## Authentication (OAuth MCP Recommended)
+
+- The plugin registers `cloudflare-api` (`https://mcp.cloudflare.com/mcp`). Connect it from OpenCode's **Conectar/Integraciones → cloudflare-api → OAuth**. Cloudflare opens its official **Authorize application / Grant access to Cloudflare API** screen (`mcp.cloudflare.com/authorize`); choose **Full access** and authorize. OpenCode stores the OAuth credential and syncs it to `auth.json`; the plugin routes API calls through MCP `execute`/`whoami`.
+- API Token / Global API Key (`Cloudflare` integration, template URL button, or `opencode-cloudflare conectar`) remain as fallback. In the UI you can also choose `Cloudflare` → **Abrir** to create an API token with prefilled permissions.
+
 ## Tools (namespace `cloudflare`)
 
-- `cloudflare_auth_status` — check connection, auth type, masked credentials, active account and accessible accounts.
-- `cloudflare_auth_connect` — verify & store global credentials (prefer the OpenCode integrations dialog, env vars, or the hidden CLI prompt; passing secrets as tool parameters leaves them in session history).
+- `cloudflare_auth_status` — check connection (OAuth MCP/API Token/Global Key), MCP server state, masked credentials, active account and accessible accounts.
+- `cloudflare_auth_connect` — verify & store global credentials (prefer OAuth MCP via `cloudflare-api`; fallback to OpenCode integrations dialog, env vars, or hidden CLI prompt; passing secrets as tool parameters leaves them in session history).
 - `cloudflare_account_select` — select the active account by ID or name.
 - `cloudflare_auth_disconnect` — delete stored global credentials (asks permission; warns if an OpenCode UI credential remains active).
 - `cloudflare_project_detect` — inspect a project locally: Workers vs Pages, suggested name, entrypoint, output dir, `wrangler.*`.
@@ -27,7 +32,7 @@ Workers, Pages, domains/DNS, and the full Cloudflare API v4.
 ## Secure Credential Handling (Mandatory)
 
 1. Credentials are stored globally at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`). Never print or echo the token, Global API Key, or full file contents in chat/tool output.
-2. **Never ask the user to paste a token or Global API Key into the chat** unless they insist. Direct them either to OpenCode's native integrations dialog (**Conectar/Integraciones → Servicios → Cloudflare**, where the **Abrir** button opens Cloudflare's official token-creation screen with Workers/Pages/DNS/zone/account permissions pre-selected; `authType` API Token or Global API Key + email; changes sync automatically to `auth.json`) or to run in a terminal:
+2. **Never ask the user to paste a token or Global API Key into the chat** unless they insist. Preferred: connect OAuth MCP from OpenCode's **Conectar/Integraciones → cloudflare-api → OAuth** and choose **Full access** on Cloudflare's authorization screen. Fallback: **Conectar/Integraciones → Cloudflare** (the **Abrir** button opens Cloudflare's official token-creation screen with Workers/Pages/DNS/zone/account permissions pre-selected), or run in a terminal:
    ```sh
    opencode-cloudflare conectar
    ```
@@ -62,6 +67,6 @@ opencode-cloudflare deploy [--tipo auto|workers|pages] [--proyecto DIR] [--build
 opencode-cloudflare ruta                   # show credential file location
 ```
 
-`opencode auth list` shows the `Cloudflare` integration stored by the OpenCode UI; credentials added there sync into `auth.json` and are removed from it when disconnected in the UI.
+`opencode auth list` shows both `cloudflare-api` (OAuth MCP) and `Cloudflare` (API Token/Global Key) credentials stored by the OpenCode UI; credentials added there sync into `auth.json` and are removed from it when disconnected in the UI. Disconnecting only via CLI/slash removes `auth.json` but not the OpenCode credential, so instruct the user to disconnect in the UI too if it remains active.
 
 Plugin source lives in `~/.config/opencode/plugins/cloudflare/`; never modify `/data/user/0/com.oc.ide/files/runtime/bin/`.

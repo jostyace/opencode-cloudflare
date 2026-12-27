@@ -28,6 +28,7 @@ const authMod = await importLocal("lib/auth.mjs")
 const api = await importLocal("lib/api.mjs")
 const deploy = await importLocal("lib/deploy.mjs")
 const integration = await importLocal("lib/integration.mjs")
+const mcp = await importLocal("lib/mcp.mjs")
 
 // Fixtures
 const workerProj = join(FIX, "worker")
@@ -72,6 +73,8 @@ const state = {
   pagesManifest: null,
   pagesFormKeys: [],
   pagesRedirectsContent: null,
+  mcpCalls: [],
+  mcpTokenCalls: [],
 }
 const ZONE_ID = "0123456789abcdef0123456789abcdef"
 
@@ -242,12 +245,98 @@ await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen
 const port = server.address().port
 const base = `http://127.0.0.1:${port}`
 const realFetch = globalThis.fetch
-globalThis.fetch = (input, init) => {
+function mcpResponse(id, result, options = {}) {
+  const payload = JSON.stringify({ jsonrpc: "2.0", id, result })
+  if (options.sse) {
+    return new Response(`event: message\ndata: ${payload}\n\n`, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    })
+  }
+  return new Response(payload, { status: 200, headers: { "content-type": "application/json" } })
+}
+
+globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+  if (url === "https://mcp.cloudflare.com/token") {
+    const params = new URLSearchParams(typeof init?.body === "string" ? init.body : "")
+    state.mcpTokenCalls.push(Object.fromEntries(params.entries()))
+    return Response.json({
+      access_token: "fresh-mcp-access-token",
+      refresh_token: "fresh-mcp-refresh-token",
+      expires_in: 3600,
+      scope: "user:read account:read offline_access",
+      token_type: "bearer",
+    })
+  }
+  if (url === "https://mcp.cloudflare.com/mcp") {
+    const body = JSON.parse(init?.body || "{}")
+    const headers = new Headers(init?.headers || {})
+    const auth = headers.get("authorization")
+    const args = body.params?.arguments || {}
+    state.mcpCalls.push({ method: body.method, name: body.params?.name, args, auth })
+    if (auth === "Bearer expired-access-token") {
+      return new Response("Unauthorized", { status: 401 })
+    }
+    if (body.params?.name === "whoami") {
+      return mcpResponse(body.id, {
+        content: [{ type: "text", text: JSON.stringify({ id: "user:oauth-user-1", email: "oauth@example.com" }) }],
+      })
+    }
+    if (body.params?.name === "execute") {
+      const code = String(args.code || "")
+      if (code.includes('"path":"/zones"')) {
+        return mcpResponse(
+          body.id,
+          {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  success: true,
+                  errors: [],
+                  messages: [],
+                  result: [
+                    {
+                      id: ZONE_ID,
+                      name: "mcp-demo.com",
+                      status: "active",
+                      paused: false,
+                      type: "full",
+                      name_servers: ["a.ns.cloudflare.com"],
+                      account: { id: "acc123", name: "Mi Cuenta" },
+                      plan: { name: "Free" },
+                      created_on: "2026-01-01T00:00:00Z",
+                    },
+                  ],
+                  result_info: { page: 1, per_page: 50, total_pages: 1 },
+                }),
+              },
+            ],
+          },
+          { sse: true },
+        )
+      }
+      if (code.includes('"path":"/user/tokens/verify"')) {
+        return mcpResponse(body.id, {
+          isError: true,
+          content: [{ type: "text", text: "Cloudflare API error: GET /user/tokens/verify returned HTTP 401" }],
+        })
+      }
+      return mcpResponse(body.id, {
+        content: [{ type: "text", text: JSON.stringify({ success: true, errors: [], messages: [], result: { ok: true, path: normalizedPathFromCode(code) } }) }],
+      })
+    }
+  }
   if (url.startsWith("https://api.cloudflare.com")) {
     return realFetch(url.replace("https://api.cloudflare.com", base), init)
   }
   return realFetch(input, init)
+}
+
+function normalizedPathFromCode(code) {
+  const match = code.match(/"path":"([^"]+)"/)
+  return match ? match[1] : null
 }
 
 let failures = 0
@@ -410,6 +499,122 @@ try {
     "integration external button",
     Boolean(external && external.url === integration.CLOUDFLARE_TOKEN_TEMPLATE_URL && external.key && external.title),
     external,
+  )
+
+  // 11. Cloudflare MCP registration + OAuth sync/refresh + execute routing
+  let registeredMcp = null
+  await mcp.registerCloudflareMcp({
+    mcp: {
+      transform: async (callback) =>
+        callback({
+          get: () => undefined,
+          set: (name, config) => {
+            registeredMcp = { name, config }
+          },
+        }),
+    },
+  })
+  check(
+    "mcp server registration config",
+    registeredMcp?.name === "cloudflare-api" &&
+      registeredMcp.config?.type === "remote" &&
+      registeredMcp.config?.url === "https://mcp.cloudflare.com/mcp" &&
+      registeredMcp.config?.codemode === true,
+    registeredMcp,
+  )
+  check("mcp integration id", mcp.MCP_INTEGRATION_ID === "mcp_857f08ea49cdfaf2", mcp.MCP_INTEGRATION_ID)
+
+  // Simulate syncing an active MCP OAuth credential from OpenCode.
+  const oauthSynced = await mcp.syncMcpOAuthFromOpenCode(
+    {
+      integration: {
+        connection: {
+          active: async () => ({ type: "credential", id: "cred_oauth_1", method: "oauth", label: "cloudflare-api" }),
+          resolve: async () => ({
+            type: "oauth",
+            methodID: mcp.MCP_INTEGRATION_ID,
+            access: "expired-access-token",
+            refresh: "initial-refresh-token",
+            expires: Date.now() - 60_000,
+            metadata: {
+              scope: "user:read account:read offline_access",
+              issuer: "https://mcp.cloudflare.com",
+              client: { client_id: "https://opencode.ai/oauth/opencode/client.json" },
+            },
+          }),
+        },
+      },
+    },
+    { onEmpty: "keep" },
+  )
+  check("mcp oauth synced to auth.json", oauthSynced.status === "synced" && authMod.loadStoredAuth().authType === "oauth", oauthSynced)
+  check(
+    "mcp oauth auth masked",
+    !JSON.stringify(authMod.publicAuthInfo(authMod.loadStoredAuth())).includes("expired-access-token"),
+  )
+
+  // OAuth expired token triggers refresh via mcp.cloudflare.com/token and executes via MCP (SSE response).
+  const mcpZones = await api.listZones({ name: "mcp-demo.com" })
+  check("mcp oauth zones via execute", mcpZones.zones.length === 1 && mcpZones.zones[0].name === "mcp-demo.com", mcpZones)
+  const savedOAuth = authMod.loadStoredAuth()
+  check(
+    "mcp oauth token refreshed and persisted",
+    savedOAuth.oauthAccessToken === "fresh-mcp-access-token" &&
+      savedOAuth.oauthRefreshToken === "fresh-mcp-refresh-token" &&
+      savedOAuth.oauthExpiresAt > Date.now(),
+    state.mcpTokenCalls,
+  )
+  const executeCall = state.mcpCalls.findLast((call) => call.name === "execute")
+  check(
+    "mcp execute request shape",
+    executeCall &&
+      executeCall.auth === "Bearer fresh-mcp-access-token" &&
+      executeCall.args.truncate === false &&
+      executeCall.args.code.includes('"path":"/zones"'),
+    executeCall,
+  )
+
+  // Verify OAuth does NOT call /user/tokens/verify; uses whoami.
+  const oauthVerify = await api.verifyAuth(savedOAuth)
+  check(
+    "mcp oauth verify uses whoami",
+    oauthVerify.valid === true &&
+      oauthVerify.authType === "oauth" &&
+      oauthVerify.email === "oauth@example.com" &&
+      state.mcpCalls.some((call) => call.name === "whoami"),
+    oauthVerify,
+  )
+
+  // FormData serialization for Workers/Pages deployments through MCP execute.
+  const fd = new FormData()
+  fd.append("metadata", JSON.stringify({ main_module: "worker.mjs" }))
+  fd.append("worker.mjs", new Blob(["export default {}"], { type: "application/javascript+module" }), "worker.mjs")
+  const mcpForm = await mcp.executeViaMcp(savedOAuth, {
+    method: "PUT",
+    path: "/accounts/acc123/workers/scripts/demo-worker",
+    formData: fd,
+  })
+  const formCall = state.mcpCalls.findLast((call) => call.name === "execute")
+  check(
+    "mcp execute formdata serialized",
+    mcpForm?.success === true &&
+      formCall.args.code.includes('"formParts"') &&
+      formCall.args.code.includes('"filename":"worker.mjs"') &&
+      formCall.args.code.includes(Buffer.from("export default {}").toString("base64")),
+    mcpForm,
+  )
+
+  // 401 from MCP triggers refresh + retry with updated token.
+  const retryAuth = { ...savedOAuth, oauthExpiresAt: Date.now() + 60 * 60 * 1000, oauthAccessToken: "expired-access-token" }
+  state.mcpCalls = []
+  const retried = await mcp.executeViaMcp(retryAuth, { method: "GET", path: "/accounts" })
+  check(
+    "mcp 401 refresh retry",
+    retried?.success === true &&
+      state.mcpCalls.length >= 2 &&
+      state.mcpCalls[0].auth === "Bearer expired-access-token" &&
+      state.mcpCalls.at(-1).auth === "Bearer fresh-mcp-access-token",
+    state.mcpCalls.map((c) => ({ name: c.name, auth: c.auth })),
   )
 } finally {
   globalThis.fetch = realFetch

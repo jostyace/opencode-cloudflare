@@ -2,20 +2,23 @@
 
 Plugin global para **OpenCode V2** que añade gestión completa de **Cloudflare** desde cualquier proyecto: autenticación, cuentas, zonas, DNS, **Workers**, **Pages**, despliegues directos y acceso a la API v4.
 
-Diseñado para funcionar en **Android ARM64 (Bionic)** sin PRoot, sin Wrangler y sin `workerd`, usando Node.js nativo y la API REST de Cloudflare.
+Usa como flujo principal el **servidor MCP oficial de Cloudflare** (`https://mcp.cloudflare.com/mcp`) con OAuth y la **pantalla oficial de autorización de Cloudflare** (igual que Antigravity/MCP), y mantiene **API Token / Global API Key** como respaldo. Diseñado para funcionar en **Android ARM64 (Bionic)** sin PRoot, sin Wrangler y sin `workerd`.
 
 ---
 
 ## Características
 
-- **Autenticación global** (sirve para todos los proyectos):
-  - **API Token** (recomendado)
-  - **Global API Key + email**
-  - Respaldo por variables de entorno
-- **Integración nativa con OpenCode:** Cloudflare aparece en el diálogo de conexión de integraciones y en `opencode auth list`. Puedes conectar, cambiar de credencial y desconectar desde la interfaz de OpenCode; los cambios se sincronizan automáticamente con el plugin.
+- **OAuth MCP (recomendado):**
+  - El plugin registra automáticamente el servidor MCP remoto `cloudflare-api` en OpenCode (`ctx.mcp.transform`).
+  - Al conectar desde **Conectar/Integraciones → `cloudflare-api` → OAuth** se abre la pantalla oficial de Cloudflare **Authorize application / Grant access to Cloudflare API** (`mcp.cloudflare.com/authorize?...`), donde se elige **Full access** y se autoriza.
+  - Usa el **Client ID Metadata Document (CIMD)** de OpenCode (`https://opencode.ai/oauth/opencode/client.json`) y callback loopback; no hace falta registrar una app OAuth.
+  - OpenCode guarda la sesión OAuth, la refresca y la sincroniza con `auth.json`; las herramientas del plugin y el CLI enrutan las llamadas a la API por las herramientas MCP `execute`/`whoami` del servidor Cloudflare.
+- **Autenticación de respaldo** (sirve para todos los proyectos):
+  - **API Token** o **Global API Key + email** mediante integración nativa `Cloudflare`, plantilla oficial con permisos preconfigurados o `opencode-cloudflare conectar`.
+  - Variables de entorno `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_EMAIL` + `CLOUDFLARE_GLOBAL_API_KEY`.
+- **Integración nativa con OpenCode:** `cloudflare-api` (OAuth MCP) y `Cloudflare` (API Token/Global Key) aparecen en el diálogo de conexión de integraciones y en `opencode auth list`. Conectar, cambiar de credencial o desconectar desde la UI se sincroniza automáticamente con el plugin.
 - **Almacenamiento seguro:** `~/.config/opencode/cloudflare/auth.json` con permisos `0600` (carpeta `0700`), secretos siempre enmascarados en salidas.
-- **CLI con entrada oculta** (`opencode-cloudflare conectar`) para pegar tokens sin que queden en el historial de la terminal ni del chat.
-- **16 herramientas** para el agente (`cloudflare_*`) con Code Mode.
+- **16 herramientas** para el agente (`cloudflare_*`) con Code Mode; funcionan con OAuth MCP o con API Token.
 - **4 comandos slash**: `/cloudflare-estado`, `/cloudflare-conectar`, `/cloudflare-configurar`, `/cloudflare-desconectar`.
 - **Gestión DNS:** listar zonas, listar/crear/actualizar/eliminar registros DNS.
 - **Workers:** detectar entrypoint, empaquetar TypeScript/JavaScript con `esbuild`, aplicar `vars` y bindings de `wrangler.toml/jsonc`, subir el módulo y habilitar `workers.dev`.
@@ -31,9 +34,9 @@ Diseñado para funcionar en **Android ARM64 (Bionic)** sin PRoot, sin Wrangler y
 - **OpenCode V2** (probado en `v2.4.1`).
 - **Node.js >= 20** en el `PATH` (probado en `v26`).
 - **npm** solo para instalar dependencias de `tools/` (`esbuild`, `@noble/hashes`, `smol-toml`).
-- Una cuenta de Cloudflare y un **API Token** (recomendado) o **Global API Key + email**.
+- Una cuenta de Cloudflare. Con **OAuth MCP** no necesitas crear tokens manualmente; como respaldo puedes usar **API Token** o **Global API Key + email**.
 
-> **Nota Android:** Wrangler y `workerd` no funcionan de forma nativa en Android ARM64. Este plugin no los usa: empaqueta Workers con `esbuild` y habla directamente con la API de Cloudflare.
+> **Nota Android:** Wrangler y `workerd` no funcionan de forma nativa en Android ARM64. Este plugin no los usa: empaqueta Workers con `esbuild` y usa el MCP oficial de Cloudflare o la API REST directamente.
 
 ---
 
@@ -76,6 +79,8 @@ chmod +x "$PREFIX/bin/opencode-cloudflare"
 
 ```sh
 opencode api get /api/plugin    # debe aparecer "cloudflare" activo
+opencode api get /api/mcp       # debe aparecer "cloudflare-api" (needs_auth / connected / pending)
+opencode api get /api/integration # debe aparecer "cloudflare" y "cloudflare-api" (mcp_...)
 opencode api get /api/command   # debe listar cloudflare-estado, etc.
 opencode-cloudflare version
 ```
@@ -84,27 +89,40 @@ opencode-cloudflare version
 
 ## Conectar tu cuenta
 
-### Desde la interfaz de OpenCode (recomendado)
+### OAuth MCP — pantalla oficial de Cloudflare (recomendado)
 
-El plugin registra **Cloudflare** como integración nativa de OpenCode:
+El plugin registra automáticamente el servidor MCP remoto `cloudflare-api` (`https://mcp.cloudflare.com/mcp`, Code Mode activado). OpenCode crea la integración OAuth `mcp_...`:
 
-1. Abre el diálogo de conexión de integraciones de OpenCode (el botón/aviso de conectar del inicio o el comando **Conectar proveedor** / **Connect provider**) y busca **Cloudflare** en el grupo **Servicios**.
-2. Elige **Tipo de autenticación**: `API Token (recomendado)` o `Global API Key + email`.
-3. En el paso **Abrir Cloudflare y crear el API Token**, pulsa **Abrir** (o **Open**): se abre el panel oficial de Cloudflare en la pantalla de creación de token con estos permisos ya seleccionados:
+1. Abre el diálogo de conexión de integraciones de OpenCode (**Conectar proveedor** / **Connect provider** o el botón de conectar del inicio) y busca **`cloudflare-api`** en el grupo **Servicios**.
+2. Elige el método **OAuth** (`cloudflare-api`). OpenCode abrirá el navegador en:
+   ```
+   https://mcp.cloudflare.com/authorize?response_type=code&client_id=https%3A%2F%2Fopencode.ai%2Foauth%2Fopencode%2Fclient.json&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A<puerto>%2Fcallback&scope=user%3Aread+account%3Aread+offline_access&resource=https%3A%2F%2Fmcp.cloudflare.com%2Fmcp
+   ```
+   Es la misma pantalla **Authorize application / Grant access to Cloudflare API** de Antigravity; el cliente visible será **opencode** (Unverified client) porque OpenCode usa su propio Client ID Metadata Document.
+3. En **Base scopes** elige **Full access** para permitir Workers, Pages, DNS y cuenta, y pulsa autorizar/conceder acceso.
+4. OpenCode recibe el callback en `127.0.0.1`, intercambia el código, guarda la credencial OAuth, conecta `cloudflare-api` y la sincroniza automáticamente con `~/.config/opencode/cloudflare/auth.json`. El token se refresca automáticamente con `refresh_token`.
+5. Las herramientas `cloudflare_*` y el CLI usan la sesión OAuth: las llamadas a la API se ejecutan a través de las herramientas MCP `execute` (`cloudflare.request`) y `whoami` del servidor oficial, incluyendo subidas multipart de Workers/Pages.
+6. Para **desconectar**, elimina la conexión de `cloudflare-api` desde el mismo diálogo; el plugin borra `auth.json` automáticamente.
+
+> Si el navegador no se abre o el callback falla, la interfaz de OpenCode permite pegar la URL de redirección manualmente. La integración también aparece en `opencode auth list` como `cloudflare-api`.
+
+### API Token / Global API Key (respaldo)
+
+También puedes usar la integración nativa **Cloudflare** o la terminal:
+
+1. En **Conectar/Integraciones → Cloudflare**, elige **Tipo de autenticación**: `API Token` o `Global API Key + email`.
+2. En el paso **Abrir Cloudflare y crear el API Token**, pulsa **Abrir** (o **Open**): se abre el panel oficial de Cloudflare con estos permisos ya seleccionados:
    - `Workers Scripts: Edit`
    - `Cloudflare Pages: Edit`
    - `Zone: Read`
    - `DNS: Edit`
    - `Account Settings: Read`
-   El nombre del token aparece pre-rellenado como `OpenCode Cloudflare` y el ámbito es todas las cuentas/zonas (`accountId=*`, `zoneId=all`). Pulsa **Crear token** en Cloudflare, copia el token y vuelve a OpenCode. Si el navegador no se abre, la interfaz muestra el enlace completo para copiarlo.
-4. Vuelve a OpenCode, pulsa **He completado** y pega la credencial en el campo de clave.
-5. Si elegiste Global API Key, escribe el **Email de Cloudflare** cuando aparezca el campo (la Global API Key también se puede copiar desde esa misma página de API Tokens).
-6. La credencial queda guardada en el almacén de OpenCode (visible en `opencode auth list`) y se sincroniza automáticamente con `~/.config/opencode/cloudflare/auth.json` para que las herramientas y el CLI la usen.
-7. Para **desconectar**, elimina la conexión de Cloudflare desde ese mismo diálogo; el plugin borra `auth.json` automáticamente.
+   El nombre del token aparece pre-rellenado como `OpenCode Cloudflare` y el ámbito es todas las cuentas/zonas (`accountId=*`, `zoneId=all`). Crea el token, cópialo y vuelve a OpenCode.
+3. Vuelve a OpenCode, pulsa **He completado** y pega la credencial en el campo de clave.
+4. Si elegiste Global API Key, escribe el **Email de Cloudflare** cuando aparezca el campo (la Global API Key también se puede copiar desde esa misma página de API Tokens).
+5. La credencial queda guardada en el almacén de OpenCode y se sincroniza con `~/.config/opencode/cloudflare/auth.json`. Las llamadas van directamente a `api.cloudflare.com`.
 
-> **Sobre el flujo OAuth tipo Antigravity/MCP:** el servidor MCP oficial de Cloudflare (`mcp.cloudflare.com`) usa OAuth con su propio cliente y devuelve un token para ese servidor MCP. Este plugin usa la API REST v4 de Cloudflare (Workers, Pages, DNS), por lo que utiliza el flujo oficial de **API token template URL** de Cloudflare: abre la misma pantalla de concesión/creación de permisos con todo pre-seleccionado. Cloudflare no permite que un plugin local obtenga automáticamente el token recién creado sin registrar un cliente OAuth propio; por eso se copia una vez y OpenCode lo guarda de forma segura.
-
-> La sincronización es automática al arrancar el plugin y ante eventos de credenciales (`credential.updated` / `credential.switched`). Si conectas o desconectas desde el CLI, hazlo también en la interfaz si quieres mantener ambos lados alineados.
+> La sincronización es automática al arrancar el plugin y ante eventos de credenciales (`credential.updated` / `credential.switched`) de ambas integraciones. Si conectas API Token desde el CLI, hazlo también en la interfaz si quieres mantener ambos lados alineados; con OAuth MCP la fuente de verdad es OpenCode.
 
 ### Desde la terminal
 
@@ -115,7 +133,7 @@ opencode-cloudflare conectar
 ```
 
 Te preguntará:
-1. Tipo de autenticación: **API Token** (recomendado) o **Global API Key + email**.
+1. Tipo de autenticación: **API Token** o **Global API Key + email** (el CLI guarda credenciales de respaldo; para OAuth MCP usa la interfaz de OpenCode).
 2. La credencial (no se muestra al escribirla).
 3. Si hay varias cuentas, cuál usar como activa.
 
@@ -151,10 +169,10 @@ Para Workers + Pages + DNS, crea un token en **Cloudflare Dashboard → My Profi
 
 | Comando | Descripción |
 | --- | --- |
-| `/cloudflare-estado` | Estado de la conexión, cuenta activa, cuentas accesibles y verificación. |
-| `/cloudflare-conectar` | Flujo seguro de conexión (usa variables de entorno si existen; si no, indica cómo conectar desde la interfaz de OpenCode o en terminal). |
+| `/cloudflare-estado` | Estado de la conexión (OAuth MCP o API Token), servidor `cloudflare-api`, cuenta activa, cuentas accesibles y verificación. |
+| `/cloudflare-conectar` | Explica cómo conectar con OAuth MCP (pantalla oficial de Cloudflare, Full access) o con API Token/Global Key/teminal. |
 | `/cloudflare-configurar` | Muestra cuentas/activa e indica cómo cambiarla o reconectar. |
-| `/cloudflare-desconectar` | Elimina las credenciales globales guardadas (avisa si queda una credencial activa en la interfaz de OpenCode). |
+| `/cloudflare-desconectar` | Elimina `auth.json` (avisa si queda una credencial activa en `cloudflare-api` o `Cloudflare` dentro de OpenCode). |
 
 ---
 
@@ -162,10 +180,10 @@ Para Workers + Pages + DNS, crea un token en **Cloudflare Dashboard → My Profi
 
 | Herramienta | Descripción |
 | --- | --- |
-| `cloudflare_auth_status` | Estado de conexión, credenciales enmascaradas, cuenta activa y verificación. |
-| `cloudflare_auth_connect` | Verifica y guarda credenciales globales (prefiere interfaz de OpenCode, CLI o variables de entorno). |
+| `cloudflare_auth_status` | Estado de conexión (OAuth MCP/API Token/Global Key), estado del MCP `cloudflare-api`, credenciales enmascaradas, cuenta activa y verificación. |
+| `cloudflare_auth_connect` | Prefiere OAuth MCP (Conectar/Integraciones → `cloudflare-api` → OAuth, Full access); como respaldo acepta API Token/Global Key, CLI o variables de entorno. |
 | `cloudflare_account_select` | Selecciona la cuenta activa por ID o nombre. |
-| `cloudflare_auth_disconnect` | Borra las credenciales guardadas (pide permiso). |
+| `cloudflare_auth_disconnect` | Borra `auth.json` (pide permiso; avisa si queda credencial activa en OpenCode). |
 | `cloudflare_project_detect` | Detecta si un proyecto es Worker o Pages, nombre, entrypoint, salida y `wrangler.*`. |
 | `cloudflare_zones_list` | Lista zonas/dominios accesibles. |
 | `cloudflare_dns_list` | Lista registros DNS de una zona (por nombre de dominio o ID). |
@@ -234,7 +252,9 @@ opencode-cloudflare deploy --dry-run --json --proyecto /ruta/al/proyecto
 ```sh
 opencode-cloudflare <comando> [opciones]
 
-conectar | connect        Conecta y guarda credenciales (entrada oculta)
+# Si OpenCode está conectado con OAuth MCP, el CLI usa la sesión sincronizada en auth.json
+# (y la refresca si expira). Para conectar OAuth MCP usa la interfaz de OpenCode.
+conectar | connect        Conecta y guarda credenciales API Token/Global Key (entrada oculta)
 configurar | configure    Selecciona cuenta activa o reconecta credenciales
 estado | status           Estado de la conexión
 desconectar | disconnect  Elimina credenciales guardadas
@@ -269,7 +289,9 @@ opencode-cloudflare deploy --tipo workers --proyecto . --env API_URL=https://api
 
 - Los secretos nunca se imprimen en claras: el CLI y las herramientas los enmascaran (`ab12…yz90`).
 - El archivo de credenciales se escribe de forma atómica con permisos `0600`; la carpeta con `0700`.
-- **No pegues tokens en el chat**: quedarían en el historial de la sesión. Usa el diálogo de integraciones de OpenCode, `opencode-cloudflare conectar` o variables de entorno.
+- **No pegues tokens en el chat**: quedarían en el historial de la sesión. Usa OAuth MCP desde el diálogo de integraciones de OpenCode (recomendado), `opencode-cloudflare conectar` o variables de entorno.
+- La sesión OAuth MCP se guarda en el almacén de OpenCode y se sincroniza con `auth.json` (`0600`, `refresh_token` incluido); nunca se imprimen tokens completos.
+- El token OAuth del MCP solo se envía a `mcp.cloudflare.com`; las llamadas a la API se ejecutan dentro del servidor MCP oficial y nunca se exponen credenciales en los prompts.
 - `cloudflare_auth_connect` acepta secretos como parámetros por flexibilidad, pero devuelve una nota de seguridad avisando de que quedan en el historial.
 - Las escrituras (`dns_create/update/delete`, `deploy`, `auth_disconnect`, `api_request` no-GET) pasan por `ctx.permission.assert`.
 - `cloudflare_api_request` solo permite `https://api.cloudflare.com/client/v4/...`, rechaza `..` y métodos no soportados.
@@ -284,9 +306,10 @@ opencode-cloudflare deploy --tipo workers --proyecto . --env API_URL=https://api
 ├── index.ts                 # Plugin OpenCode V2 (herramientas + comandos)
 ├── cli.mjs                  # CLI interactivo/JSON
 ├── lib/
-│   ├── auth.mjs             # Resolución y guardado de credenciales
-│   ├── integration.mjs      # Integración nativa OpenCode y sincronización de credenciales
-│   ├── api.mjs              # Cliente API v4 (zonas, DNS, Workers, Pages, raw)
+│   ├── auth.mjs             # Resolución y guardado de credenciales (API Token/Global Key/OAuth MCP)
+│   ├── integration.mjs      # Integración nativa OpenCode (API Token/Global Key) y sincronización
+│   ├── mcp.mjs              # Servidor MCP cloudflare-api, OAuth MCP, refresh y cliente MCP execute/whoami
+│   ├── api.mjs              # Cliente API v4 (directo o vía MCP según autenticación)
 │   ├── config.mjs           # wrangler.toml/jsonc, detección de proyectos, MIME
 │   └── deploy.mjs           # Despliegue directo Workers y Pages
 ├── vendor/                  # Bundles ESM de BLAKE3 y parser TOML
@@ -320,8 +343,9 @@ Las pruebas no usan credenciales reales: levantan un servidor HTTP local que imi
 - API cruda con sustitución de `{account_id}` y rechazo de hosts/métodos/rutas inválidas.
 - Despliegue de Worker: bundle `esbuild`, metadata, bindings y subdominio.
 - Despliegue de Pages: creación de proyecto, hashes BLAKE3, upload en base64, manifest, `_redirects` y deployment.
+- MCP: registro de `cloudflare-api`, cálculo de integration ID, sincronización OAuth con `auth.json`, enmascarado, refresh de token, `execute` vía MCP con respuestas SSE, verificación `whoami`, serialización FormData/base64 y reintento tras 401.
 
-La integración con la interfaz de OpenCode se verificó contra el servidor local real: registro en `/api/integration`, formulario `authType`/`email`, conexión con API Token y Global API Key, cambio de credencial activa y desconexión con sincronización automática de `auth.json`.
+La integración con la interfaz de OpenCode se verificó contra el servidor local real: registro en `/api/integration` y `/api/mcp` (`cloudflare-api` con OAuth `mcp_857f08ea49cdfaf2`), URL de autorización `https://mcp.cloudflare.com/authorize` con CIMD de OpenCode, PKCE S256 y callback loopback; también el formulario `authType`/`email` y la sincronización de credenciales.
 
 ---
 

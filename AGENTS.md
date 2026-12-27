@@ -7,6 +7,8 @@ Guidance for AI agents and contributors working on this repository.
 Global **Cloudflare plugin for OpenCode V2** (plugin id `cloudflare`) + companion CLI `opencode-cloudflare`.
 It provides authentication, accounts/zones/DNS, Workers and Pages deployment, and raw Cloudflare API v4 access from every OpenCode project without per-project configuration.
 
+Primary auth is **OAuth MCP** through Cloudflare's official remote MCP server (`https://mcp.cloudflare.com/mcp`, auto-registered as `cloudflare-api`), which opens Cloudflare's **Authorize application / Grant access to Cloudflare API** screen and routes API operations through MCP `execute`/`whoami`. API Token / Global API Key remain as fallback (`Cloudflare` integration + `opencode-cloudflare conectar`).
+
 Primary target runtime: **native Android ARM64 (Bionic)** with Node.js >= 20. It must also work on Linux/macOS.
 
 ## Setup & Test Commands
@@ -24,7 +26,8 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 
 - `index.ts` — OpenCode V2 plugin entry (`Plugin.define`, `ctx.tool.transform`, `ctx.command.transform`). Registers namespace `cloudflare` with 16 tools and 4 slash commands; in `setup(ctx)` also registers the native integration, syncs auth on startup, and starts the credential watcher.
 - `lib/auth.mjs` — stored auth at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`), env fallback, masking, `OPENCODE_CLOUDFLARE_CONFIG_DIR`.
-- `lib/integration.mjs` — native OpenCode integration `cloudflare` (`ctx.integration.transform`), key method form (`authType` select + conditional `email`), `syncCloudflareAuthFromOpenCode`, `hasActiveCloudflareConnection`, and `watchCloudflareCredentials` (`credential.updated` / `credential.switched` / `server.connected`).
+- `lib/integration.mjs` — native OpenCode integration `cloudflare` (`ctx.integration.transform`), key method form (`authType` select + external token-template link + conditional `email`), `syncCloudflareAuthFromOpenCode`, `hasActiveCloudflareConnection`, and `watchCloudflareCredentials` (`credential.updated` / `credential.switched` / `server.connected`).
+- `lib/mcp.mjs` — registers remote MCP server `cloudflare-api` via `ctx.mcp.transform`, computes `mcpIntegrationId` (`mcp_` + sha1(`${name}\0${url}`).slice(0,16)), syncs/refreshes OAuth MCP credentials into `auth.json`, watches MCP credential events, and calls MCP `execute`/`whoami` over stateless Streamable HTTP (`tools/call`, JSON-RPC, JSON or SSE response).
 - `lib/api.mjs` — fetch wrapper for `https://api.cloudflare.com/client/v4`, pagination, auth verification, accounts, zones, DNS, Workers upload, Pages projects/upload, raw API.
 - `lib/config.mjs` — `wrangler.toml/json/jsonc` parsing, project type detection (Workers vs Pages), Worker metadata/bindings from wrangler config, recursive file walk, MIME map.
 - `lib/deploy.mjs` — `deployWorker` (esbuild bundle + upload + workers.dev enable), `deployPages` (Direct Upload multipart flow), `deployAuto`, `detectDeployTarget`.
@@ -46,7 +49,7 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 
 - Never print raw tokens, Global API Keys, or full `auth.json` contents in tool output, CLI output, logs, or errors. Only masked values from `publicAuthInfo`/`maskSecret`.
 - Write `auth.json` atomically (`tmp` + rename) with mode `0600`; directory mode `0700`.
-- Do not ask users to paste secrets into chat; prefer the native OpenCode integrations dialog (Cloudflare), `opencode-cloudflare conectar` (hidden TTY input), or env vars: `CLOUDFLARE_API_TOKEN`, or `CLOUDFLARE_EMAIL` + `CLOUDFLARE_GLOBAL_API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID`.
+- Do not ask users to paste secrets into chat; prefer **OAuth MCP** (`Conectar/Integraciones → cloudflare-api → OAuth`, Cloudflare authorize screen, choose **Full access**), then the native `Cloudflare` API Token/Global Key dialog, `opencode-cloudflare conectar` (hidden TTY input), or env vars: `CLOUDFLARE_API_TOKEN`, or `CLOUDFLARE_EMAIL` + `CLOUDFLARE_GLOBAL_API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID`.
 - Never log or return raw secrets from integration sync; only statuses/messages. Preserve existing selected account only when the synced credential matches exactly.
 - Mutating/destructive tools must call `ctx.permission.assert(...)` (via `assertPermission`): DNS writes/deletes, deploy, auth disconnect, non-GET `cloudflare_api_request`.
 - Raw API only targets `https://api.cloudflare.com/client/v4`; reject `..`, unsupported methods, and foreign hosts.
@@ -75,6 +78,13 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 - Commands: `ctx.command.transform((editor) => editor.add({ name: "cloudflare-estado", description, execute }))`. Command names include the `cloudflare-` prefix. Prefer `ctx.session.synthetic({sessionID, text})` with fallback to `ctx.session.prompt({...prompt, sessionID, text, delivery})`.
 - Permission call shape: `ctx.permission.assert({ sessionID: context.sessionID, agent: context.agent, source: { type: "tool", messageID: context.messageID, id: context.id }, action, resources, save })`.
 - Prefer passing explicit `projectDir` to deploy tools; `ctx.location.directory` may be the plugin location rather than the user's workspace in some setups.
+
+### Cloudflare MCP OAuth
+
+- `MCP_SERVER_NAME = "cloudflare-api"`, `MCP_SERVER_URL = "https://mcp.cloudflare.com/mcp"`, `MCP_INTEGRATION_ID = "mcp_857f08ea49cdfaf2"` (computed `mcp_` + sha1(`${name}\0${url}`).slice(0,16)). OpenCode creates the OAuth integration and method automatically when the remote MCP server is registered via `ctx.mcp.transform`; it uses CIMD `https://opencode.ai/oauth/opencode/client.json`, PKCE S256 and loopback callback. The browser screen is Cloudflare's `Authorize application / Grant access to Cloudflare API` at `mcp.cloudflare.com/authorize`; user must pick **Full access**.
+- The MCP access token is only valid for `mcp.cloudflare.com` (not a direct `api.cloudflare.com` token). `lib/api.mjs` routes `cfRequest` through MCP `execute` (`cloudflare.request`) when auth is `authType: "oauth"`, serializing JSON bodies and multipart `FormData` as base64 into `formParts`; custom headers (e.g. Pages upload JWT) are passed through `headers`. `verifyAuth` for OAuth calls MCP `whoami`, never `/user/tokens/verify` (which returns 401 for OAuth).
+- OAuth token refresh: `lib/mcp.mjs` refreshes expired/401 tokens against `https://mcp.cloudflare.com/token` (`grant_type=refresh_token`, client_id from credential metadata/CIMD) and persists to `auth.json`; `syncMcpOAuthFromOpenCode` watches `credential.updated`/`credential.switched`/`server.connected` for the MCP integration. Do not let a stale OpenCode credential overwrite a newer refreshed token in `auth.json` (compare `oauthCredentialId` and `oauthExpiresAt`).
+- MCP execute calls pass `truncate: false` so JSON results are not truncated into invalid JSON. Stateless legacy `tools/call` requests (no initialize/session) are accepted by Cloudflare MCP; responses may be JSON or SSE `data:` frames.
 
 ### OpenCode Native Integration (Settings / Auth UI)
 
