@@ -9,14 +9,15 @@ It provides authentication, accounts/zones/DNS, Workers and Pages deployment, an
 
 Primary auth is **OAuth MCP** through Cloudflare's official remote MCP server (`https://mcp.cloudflare.com/mcp`, auto-registered as `cloudflare-api`), which opens Cloudflare's **Authorize application / Grant access to Cloudflare API** screen and routes API operations through MCP `execute`/`whoami`. API Token / Global API Key remain as fallback (`Cloudflare` integration + `opencode-cloudflare conectar`).
 
-Primary target runtime: **native Android ARM64 (Bionic)** with Node.js >= 20. It must also work on Linux/macOS.
+Cross-platform runtime: **Linux, macOS, Windows and native Android ARM64 (Bionic)** with Node.js >= 20. Android ARM64 is the primary dev/test target; installers and wrappers must stay portable across POSIX shells, Windows PowerShell/cmd and Bionic.
 
 ## Setup & Test Commands
 
 ```sh
 npm run setup        # install tools/ deps and rebuild vendor/*.mjs
 npm test             # end-to-end tests against a local mock Cloudflare API (no real credentials)
-sh scripts/install.sh  # install into ~/.config/opencode/plugins/cloudflare + rules + CLI wrapper
+sh scripts/install.sh  # POSIX install (Linux/macOS/Android/Git Bash): ~/.config/opencode/plugins/cloudflare + rules + CLI wrapper
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1  # Windows install (or scripts/install.cmd)
 opencode reload      # hot-reload OpenCode config/plugins after local edits
 ```
 
@@ -25,7 +26,7 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 ## Architecture & Key Files
 
 - `index.ts` — OpenCode V2 plugin entry (`Plugin.define`, `ctx.tool.transform`, `ctx.command.transform`). Registers namespace `cloudflare` with 16 tools and 4 slash commands; in `setup(ctx)` also registers the native integration, syncs auth on startup, and starts the credential watcher.
-- `lib/auth.mjs` — stored auth at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`), env fallback, masking, `OPENCODE_CLOUDFLARE_CONFIG_DIR`.
+- `lib/auth.mjs` — stored auth at `~/.config/opencode/cloudflare/auth.json` (`0600`, dir `0700`), env fallback, masking, honors `OPENCODE_CLOUDFLARE_CONFIG_DIR` / `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`.
 - `lib/integration.mjs` — native OpenCode integration `cloudflare` (`ctx.integration.transform`), key method form (`authType` select + external token-template link + conditional `email`), `syncCloudflareAuthFromOpenCode`, `hasActiveCloudflareConnection`, and `watchCloudflareCredentials` (`credential.updated` / `credential.switched` / `server.connected`).
 - `lib/mcp.mjs` — registers remote MCP server `cloudflare-api` via `ctx.mcp.transform`, computes `mcpIntegrationId` (`mcp_` + sha1(`${name}\0${url}`).slice(0,16)), syncs/refreshes OAuth MCP credentials into `auth.json`, watches MCP credential events, and calls MCP `execute`/`whoami` over stateless Streamable HTTP (`tools/call`, JSON-RPC, JSON or SSE response).
 - `lib/api.mjs` — fetch wrapper for `https://api.cloudflare.com/client/v4`, pagination, auth verification, accounts, zones, DNS, Workers upload, Pages projects/upload, raw API.
@@ -34,15 +35,19 @@ Tests live in `test/mock-test.mjs`. They spin up a local HTTP server, rewrite `h
 - `cli.mjs` — CLI (`conectar`, `configurar`, `estado`, `desconectar`, `deploy`, `ruta`), hidden input using raw TTY mode.
 - `vendor/blake3.mjs`, `vendor/toml.mjs` — prebundled ESM deps; regenerate with `npm run build:vendor`.
 - `rules/cloudflare-AGENTS.md` — runtime rule installed to `~/.config/opencode/rules/`; instructs OpenCode agents on safe usage.
-- `bin/opencode-cloudflare` — POSIX `/system/bin/sh` wrapper that runs `cli.mjs` with `$PREFIX/bin/node` on PATH.
+- `scripts/install.sh` — portable POSIX `#!/bin/sh` installer; resolves `OPENCODE_CONFIG_DIR` / `$XDG_CONFIG_HOME/opencode` / `~/.config/opencode`, installs deps with `npm ci --omit=dev`, and picks the CLI bin dir (`$PREFIX/bin`, `~/.local/bin`, or Android app `$HOME/usr/bin`).
+- `scripts/install.ps1` / `scripts/install.cmd` — Windows PowerShell installer (same layout, `.cmd` CLI wrapper).
+- `bin/opencode-cloudflare` — portable POSIX `#!/bin/sh` wrapper that resolves the plugin dir (`OPENCODE_CLOUDFLARE_PLUGIN_DIR` / `OPENCODE_CONFIG_DIR` / `$XDG_CONFIG_HOME` / `~/.config`) and runs `cli.mjs`.
+- `bin/opencode-cloudflare.cmd` — Windows cmd wrapper (`opencode-cloudflare.cmd`) with the same path resolution.
 
 ## Invariants (Do Not Break)
 
-### Platform / Android
+### Cross-platform & Android
 
-- Never depend on Wrangler or `workerd` at runtime. `workerd` is unsupported on Android ARM64 (`Unsupported platform: android arm64 LE`). This is why Workers are bundled with `esbuild` and Pages use Direct Upload API calls.
-- Do not modify `/data/user/0/com.oc.ide/files/runtime/bin/`.
-- Code runs on Bionic libc; avoid glibc-only binaries. `esbuild` ships an android-arm64 binary via npm optional dependency.
+- Never depend on Wrangler or `workerd` at runtime. `workerd` is unsupported on Android ARM64 (`Unsupported platform: android arm64 LE`). Workers are bundled with `esbuild` and Pages use Direct Upload API calls, which works on every OS.
+- Never modify OpenCode's bundled runtime binaries/directories.
+- No hardcoded Android-only paths or shells in runtime code or installers. Use `$HOME`, `$XDG_CONFIG_HOME`, `$PREFIX` when set, `process.platform`, and `existsSync` checks. `lib/deploy.mjs` chooses `cmd.exe` on Windows and `/bin/sh` or `sh` elsewhere, building a portable `PATH` with `path.delimiter`.
+- Code must also run on Android Bionic libc; avoid glibc-only binaries. `esbuild` ships platform-specific binaries via npm optional dependencies.
 - Node ESM only (`.mjs` libs + `"type": "module"` root package). `lib/deploy.mjs` imports esbuild from `../tools/node_modules/esbuild/lib/main.js`; keep the `tools/` directory adjacent to `lib/`.
 
 ### Security

@@ -1,8 +1,29 @@
-#!/system/bin/sh
-export PREFIX="${PREFIX:-/data/user/0/com.oc.ide/files/usr}"
-export HOME="${HOME:-/data/user/0/com.oc.ide/files}"
-export PATH="$PREFIX/bin:$HOME/runtime/bin:$HOME/.local/bin:$PATH"
-PLUGIN_DIR="${OPENCODE_CLOUDFLARE_PLUGIN_DIR:-$HOME/.config/opencode/plugins/cloudflare}"
+#!/bin/sh
+# Portable CLI wrapper for opencode-cloudflare.
+# Works on Linux, macOS, Android (Bionic/Termux) and Git Bash/WSL.
+if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ]; then
+  PATH="$PREFIX/bin:$PATH"
+fi
+if [ -n "${HOME:-}" ]; then
+  if [ -d "$HOME/.local/bin" ]; then
+    PATH="$PATH:$HOME/.local/bin"
+  fi
+  if [ -d "$HOME/runtime/bin" ]; then
+    PATH="$PATH:$HOME/runtime/bin"
+  fi
+fi
+export PATH
+
+if [ -n "${OPENCODE_CLOUDFLARE_PLUGIN_DIR:-}" ]; then
+  PLUGIN_DIR="$OPENCODE_CLOUDFLARE_PLUGIN_DIR"
+elif [ -n "${OPENCODE_CONFIG_DIR:-}" ]; then
+  PLUGIN_DIR="$OPENCODE_CONFIG_DIR/plugins/cloudflare"
+elif [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  PLUGIN_DIR="$XDG_CONFIG_HOME/opencode/plugins/cloudflare"
+else
+  PLUGIN_DIR="${HOME:-.}/.config/opencode/plugins/cloudflare"
+fi
+
 if command -v node >/dev/null 2>&1; then
   exec node "$PLUGIN_DIR/cli.mjs" "$@"
 fi

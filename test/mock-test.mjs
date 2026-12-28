@@ -426,8 +426,9 @@ try {
   )
 
   // 7. Pages deploy (create project, hash, check-missing, upload, upsert, deployment multipart)
-  const pres = await deploy.deployPages({ projectDir: siteProj, branch: "main" })
+  const pres = await deploy.deployPages({ projectDir: siteProj, branch: "main", build: true })
   check("pages project created", pres.projectCreated === true)
+  check("pages build command executed", pres.build?.exitCode === 0 && pres.build?.command === "npm run build", pres.build)
   check("pages deployment url", pres.deployment.url === "https://abc123.demo-site.pages.dev", pres)
   check(
     "pages manifest keys start with /",

@@ -599,7 +599,7 @@ function buildContextTools(ctx) {
           branch: { type: "string", description: "Rama de despliegue (por defecto la rama de producción del proyecto)." },
           accountId: { type: "string", description: "ID de cuenta (por defecto la cuenta activa)." },
           build: { type: "boolean", description: "Ejecutar `npm run build` (o buildCommand) antes de subir." },
-          buildCommand: { type: "string", description: "Comando de build personalizado (se ejecuta con sh -c en el proyecto)." },
+          buildCommand: { type: "string", description: "Comando de build personalizado (se ejecuta en el proyecto con el shell del sistema)." },
           commitMessage: { type: "string", description: "Mensaje de commit para el deployment." },
           commitHash: { type: "string", description: "Hash de commit para el deployment." },
           dryRun: { type: "boolean", description: "Solo detecta sin subir nada." },

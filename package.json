@@ -1,6 +1,6 @@
 {
   "name": "opencode-cloudflare-plugin",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Global Cloudflare plugin for OpenCode V2: OAuth MCP with official Cloudflare authorization screen, Workers, Pages, DNS, zones and raw API with API Token/Global API Key fallback.",
   "type": "module",
   "private": true,

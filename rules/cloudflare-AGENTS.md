@@ -1,4 +1,4 @@
-# Cloudflare Plugin Rules (Global — OpenCode Android ARM64)
+# Cloudflare Plugin Rules (Global — OpenCode, Linux/macOS/Windows/Android)
 
 When the `cloudflare` plugin is enabled, you have global Cloudflare access for all projects:
 Workers, Pages, domains/DNS, and the full Cloudflare API v4.
@@ -45,7 +45,7 @@ Workers, Pages, domains/DNS, and the full Cloudflare API v4.
 1. Call `cloudflare_auth_status`; if multiple accounts and none active, ask the user to choose, or list accounts and call `cloudflare_account_select`.
 2. Call `cloudflare_project_detect` (or pass the absolute project directory explicitly to deploy tools; the default may be the plugin location, so prefer passing `projectDir` = current workspace).
 3. To deploy:
-   - Workers: `cloudflare_workers_deploy` (esbuild bundles TS/JS, reads `wrangler.toml/jsonc` vars & bindings, uploads the module, enables `workers.dev`). Wrangler/workerd do NOT run on Android ARM64; never try `npx wrangler` or `npm install wrangler` here.
+   - Workers: `cloudflare_workers_deploy` (esbuild bundles TS/JS, reads `wrangler.toml/jsonc` vars & bindings, uploads the module, enables `workers.dev`). The plugin does not use Wrangler/workerd (they do not run on Android ARM64 and are unnecessary anywhere); use the plugin tools instead of `npx wrangler` or `npm install wrangler`.
    - Pages (static): `cloudflare_pages_deploy` (Direct Upload via API: upload-token JWT, BLAKE3 hashes, check-missing/upload/upsert-hashes, multipart deployment). Use `build: true` when the project needs `npm run build` and the output dir is missing.
    - Pages Functions (`functions/`) and `_worker.js` are NOT bundled by the direct deploy; warn the user that only static files are published.
 4. Secrets in tool output must stay masked. Deployment results (`url`, deployment id) can be shared.
@@ -69,4 +69,4 @@ opencode-cloudflare ruta                   # show credential file location
 
 `opencode auth list` shows both `cloudflare-api` (OAuth MCP) and `Cloudflare` (API Token/Global Key) credentials stored by the OpenCode UI; credentials added there sync into `auth.json` and are removed from it when disconnected in the UI. Disconnecting only via CLI/slash removes `auth.json` but not the OpenCode credential, so instruct the user to disconnect in the UI too if it remains active.
 
-Plugin source lives in `~/.config/opencode/plugins/cloudflare/`; never modify `/data/user/0/com.oc.ide/files/runtime/bin/`.
+Plugin source lives in `~/.config/opencode/plugins/cloudflare/` (or `$OPENCODE_CONFIG_DIR/plugins/cloudflare`); never modify OpenCode's bundled runtime binaries.

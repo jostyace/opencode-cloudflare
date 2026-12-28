@@ -2,7 +2,9 @@
 
 Plugin global para **OpenCode V2** que añade gestión completa de **Cloudflare** desde cualquier proyecto: autenticación, cuentas, zonas, DNS, **Workers**, **Pages**, despliegues directos y acceso a la API v4.
 
-Usa como flujo principal el **servidor MCP oficial de Cloudflare** (`https://mcp.cloudflare.com/mcp`) con OAuth y la **pantalla oficial de autorización de Cloudflare** (igual que Antigravity/MCP), y mantiene **API Token / Global API Key** como respaldo. Diseñado para funcionar en **Android ARM64 (Bionic)** sin PRoot, sin Wrangler y sin `workerd`.
+Usa como flujo principal el **servidor MCP oficial de Cloudflare** (`https://mcp.cloudflare.com/mcp`) con OAuth y la **pantalla oficial de autorización de Cloudflare** (igual que Antigravity/MCP), y mantiene **API Token / Global API Key** como respaldo. Funciona en **Linux, macOS, Windows y Android ARM64 (Bionic/Termux/OpenCode)** sin PRoot, sin Wrangler y sin `workerd`.
+
+> **¿Le estás dando el repo a tu OpenCode?** En la sección [Instalación](#instalación) hay un prompt listo para copiar que cualquier agente puede ejecutar para instalarlo y verificarlo solo.
 
 ---
 
@@ -31,10 +33,11 @@ Usa como flujo principal el **servidor MCP oficial de Cloudflare** (`https://mcp
 
 ## Requisitos
 
-- **OpenCode V2** (probado en `v2.4.1`).
+- **OpenCode V2** (probado en `v2.4.1`); el plugin usa `ctx.integration` y `ctx.mcp`, disponibles en OpenCode V2 reciente.
 - **Node.js >= 20** en el `PATH` (probado en `v26`).
 - **npm** solo para instalar dependencias de `tools/` (`esbuild`, `@noble/hashes`, `smol-toml`).
 - Una cuenta de Cloudflare. Con **OAuth MCP** no necesitas crear tokens manualmente; como respaldo puedes usar **API Token** o **Global API Key + email**.
+- Sistema operativo: **Linux, macOS, Windows (PowerShell 5.1+ o Git Bash/WSL) y Android** (app OpenCode, Bionic o Termux). El instalador elige automáticamente rutas, shell y wrapper de CLI para cada uno.
 
 > **Nota Android:** Wrangler y `workerd` no funcionan de forma nativa en Android ARM64. Este plugin no los usa: empaqueta Workers con `esbuild` y usa el MCP oficial de Cloudflare o la API REST directamente.
 
@@ -42,7 +45,23 @@ Usa como flujo principal el **servidor MCP oficial de Cloudflare** (`https://mcp
 
 ## Instalación
 
-### 1. Clonar e instalar
+### Prompt listo para darle a tu OpenCode
+
+Copia esto en cualquier OpenCode (Linux, macOS, Windows o Android) para que instale y verifique el plugin por ti:
+
+```text
+Instala el plugin de Cloudflare desde https://github.com/jostyace/opencode-cloudflare en mi OpenCode:
+1. Clónalo en una carpeta temporal.
+2. Ejecuta `sh scripts/install.sh` (Linux/macOS/Android/Git Bash) o `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1` (Windows).
+3. Ejecuta `opencode reload` y espera unos segundos.
+4. Verifica que `/api/plugin` incluya `cloudflare` activo, `/api/mcp` incluya `cloudflare-api` y `/api/command` incluya `cloudflare-estado`.
+5. Si algo falla, revisa los logs de OpenCode y corrige el problema.
+6. Al terminar, indícame que conecte en Conectar/Integraciones → cloudflare-api → OAuth y elija «Full access» en la pantalla de Cloudflare.
+```
+
+### 1. Clonar e instalar (manual)
+
+**Linux, macOS, Android (app OpenCode, Bionic o Termux), Git Bash/WSL:**
 
 ```sh
 git clone https://github.com/jostyace/opencode-cloudflare.git
@@ -50,11 +69,23 @@ cd opencode-cloudflare
 sh scripts/install.sh
 ```
 
-El script:
-1. Copia el plugin a `~/.config/opencode/plugins/cloudflare/` (descubierto automáticamente por OpenCode, sin editar `opencode.json`).
-2. Copia la regla a `~/.config/opencode/rules/cloudflare-AGENTS.md`.
-3. Instala las dependencias de `tools/` (incluido el binario `esbuild` para tu plataforma).
-4. Instala el CLI `opencode-cloudflare` en `$PREFIX/bin/`.
+**Windows (PowerShell 5.1+):**
+
+```powershell
+git clone https://github.com/jostyace/opencode-cloudflare.git
+cd opencode-cloudflare
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
+# o simplemente: .\scripts\install.cmd
+```
+
+El instalador es portable y hace lo mismo en todos los sistemas:
+1. Detecta la configuración de OpenCode (`OPENCODE_CONFIG_DIR`, `$XDG_CONFIG_HOME/opencode` o `~/.config/opencode`) y copia el plugin a `.../plugins/cloudflare/` (descubierto automáticamente por OpenCode, sin editar `opencode.json`).
+2. Copia la regla global a `.../rules/cloudflare-AGENTS.md`.
+3. Comprueba **Node.js >= 20** y **npm** antes de tocar la instalación; instala `tools/` de forma reproducible con `npm ci --omit=dev` (incluido el binario `esbuild` para tu plataforma). Se puede omitir con `--skip-deps` / `-SkipDeps`.
+4. Instala el CLI `opencode-cloudflare` (wrapper POSIX sh o `.cmd` en Windows) en `$PREFIX/bin` si existe, `~/.local/bin` en Linux/macOS o `~/usr/bin` en la app Android sin `PREFIX`.
+5. Si el plugin ya estaba instalado en el mismo directorio, no intenta copiarse sobre sí mismo; actualiza el resto correctamente.
+
+Variables opcionales del instalador: `OPENCODE_CONFIG_DIR`, `OPENCODE_CLOUDFLARE_PLUGIN_DIR`, `OPENCODE_CLOUDFLARE_RULES_DIR`, `OPENCODE_CLOUDFLARE_BIN_DIR` y `OPENCODE_CLOUDFLARE_SKIP_DEPS=1`.
 
 Después recarga OpenCode:
 
@@ -62,28 +93,33 @@ Después recarga OpenCode:
 opencode reload
 ```
 
+Si `~/.local/bin` no está en tu `PATH`, el instalador te avisará y te indicará cómo añadirlo (o usa directamente `node <config>/plugins/cloudflare/cli.mjs`).
+
 ### Instalación manual
 
 ```sh
-npm run setup                     # instala tools/ y regenera vendor/
-mkdir -p ~/.config/opencode/plugins/cloudflare ~/.config/opencode/rules
-cp -R index.ts cli.mjs package.json lib vendor tools ~/.config/opencode/plugins/cloudflare/
+mkdir -p ~/.config/opencode/plugins/cloudflare/tools ~/.config/opencode/rules
+cp -R index.ts cli.mjs package.json lib vendor ~/.config/opencode/plugins/cloudflare/
+cp tools/package.json tools/package-lock.json ~/.config/opencode/plugins/cloudflare/tools/
+(cd ~/.config/opencode/plugins/cloudflare/tools && npm ci --omit=dev)
 cp rules/cloudflare-AGENTS.md ~/.config/opencode/rules/
-mkdir -p ~/.config/opencode/plugins/cloudflare/tools
-(cd ~/.config/opencode/plugins/cloudflare/tools && npm install --omit=dev)
-cp bin/opencode-cloudflare "$PREFIX/bin/opencode-cloudflare"
-chmod +x "$PREFIX/bin/opencode-cloudflare"
+mkdir -p ~/.local/bin   # en Android con PREFIX: "$PREFIX/bin"
+cp bin/opencode-cloudflare ~/.local/bin/opencode-cloudflare   # Windows: bin/opencode-cloudflare.cmd
+chmod +x ~/.local/bin/opencode-cloudflare
 ```
 
 ### Verificar instalación
 
 ```sh
-opencode api get /api/plugin    # debe aparecer "cloudflare" activo
-opencode api get /api/mcp       # debe aparecer "cloudflare-api" (needs_auth / connected / pending)
-opencode api get /api/integration # debe aparecer "cloudflare" y "cloudflare-api" (mcp_...)
-opencode api get /api/command   # debe listar cloudflare-estado, etc.
-opencode-cloudflare version
+opencode reload
+opencode api get /api/plugin        # debe aparecer "cloudflare" activo
+opencode api get /api/mcp           # debe aparecer "cloudflare-api" (pending / needs_auth / connected)
+opencode api get /api/integration   # debe aparecer "cloudflare" y "cloudflare-api" (mcp_...)
+opencode api get /api/command       # debe listar cloudflare-estado, etc.
+opencode-cloudflare version         # 2.1.0
 ```
+
+En Windows el CLI es `opencode-cloudflare.cmd`; también puedes ejecutar `node "$env:USERPROFILE\.config\opencode\plugins\cloudflare\cli.mjs" version`. Si el servidor de OpenCode no está en el puerto por defecto, `opencode api` usa su configuración automáticamente.
 
 ---
 
@@ -315,9 +351,13 @@ opencode-cloudflare deploy --tipo workers --proyecto . --env API_URL=https://api
 ├── vendor/                  # Bundles ESM de BLAKE3 y parser TOML
 ├── tools/package.json       # Dependencias runtime (esbuild, @noble/hashes, smol-toml)
 ├── rules/cloudflare-AGENTS.md # Regla global que se instala en OpenCode
-├── bin/opencode-cloudflare  # Wrapper CLI para sh de Android
+├── bin/
+│   ├── opencode-cloudflare      # Wrapper CLI POSIX (Linux/macOS/Android/Git Bash)
+│   └── opencode-cloudflare.cmd  # Wrapper CLI Windows (cmd/PowerShell)
 ├── scripts/
-│   ├── install.sh           # Instalador del plugin
+│   ├── install.sh           # Instalador POSIX (Linux/macOS/Android/Git Bash)
+│   ├── install.ps1          # Instalador Windows (PowerShell 5.1+)
+│   ├── install.cmd          # Atajo Windows para install.ps1
 │   └── build-vendor.mjs     # Regenera vendor/ desde tools/node_modules
 ├── test/mock-test.mjs       # Pruebas end-to-end contra API simulada
 ├── package.json
@@ -346,6 +386,8 @@ Las pruebas no usan credenciales reales: levantan un servidor HTTP local que imi
 - MCP: registro de `cloudflare-api`, cálculo de integration ID, sincronización OAuth con `auth.json`, enmascarado, refresh de token, `execute` vía MCP con respuestas SSE, verificación `whoami`, serialización FormData/base64 y reintento tras 401.
 
 La integración con la interfaz de OpenCode se verificó contra el servidor local real: registro en `/api/integration` y `/api/mcp` (`cloudflare-api` con OAuth `mcp_857f08ea49cdfaf2`), URL de autorización `https://mcp.cloudflare.com/authorize` con CIMD de OpenCode, PKCE S256 y callback loopback; también el formulario `authType`/`email` y la sincronización de credenciales.
+
+El instalador y los wrappers son multiplataforma: `scripts/install.sh` y `bin/opencode-cloudflare` usan POSIX `#!/bin/sh` con rutas basadas en `$HOME`/`$XDG_CONFIG_HOME`/`$PREFIX`; `scripts/install.ps1`, `scripts/install.cmd` y `bin/opencode-cloudflare.cmd` cubren Windows; `lib/deploy.mjs` usa `cmd.exe` en Windows y `/bin/sh` o `sh` en POSIX. No hay rutas ni credenciales personales en el repositorio.
 
 ---
 
