@@ -250,7 +250,7 @@ function printStatusText(status) {
     const cred = auth.credential || {}
     out(`  Sesión OAuth: ${cred.accessToken || "(oculta)"}`)
     if (cred.expiresAt) out(`  Expira: ${new Date(cred.expiresAt).toISOString()}`)
-    if (cred.scope) out(`  Permisos: ${cred.scope}`)
+    if (cred.scopeCount) out(`  Permisos: ${cred.scopeCount} scopes${cred.fullAccess ? " (Full access)" : ""}`)
     if (cred.email) out(`  Email: ${maskEmail(cred.email)}`)
   } else if (auth.authType === "api_token") {
     out(`  Token: ${auth.credential}`)

@@ -108,7 +108,9 @@ function cmdAuthStatusText(status) {
   if (auth.authType === "oauth") {
     const expires = auth.credential?.expiresAt ? new Date(auth.credential.expiresAt).toISOString() : "sin expiración conocida"
     lines.push(`Sesión OAuth: ${auth.credential?.accessToken} · expira: ${expires}`)
-    if (auth.credential?.scope) lines.push(`Permisos: ${auth.credential.scope}`)
+    if (auth.credential?.scopeCount) {
+      lines.push(`Permisos: ${auth.credential.scopeCount} scopes${auth.credential.fullAccess ? " (Full access)" : ""}`)
+    }
     if (auth.credential?.email) lines.push(`Email: ${auth.credential.email}`)
   } else if (auth.authType === "api_token") lines.push(`Token: ${auth.credential}`)
   else lines.push(`Email: ${auth.credential?.email} · Global API Key: ${auth.credential?.globalApiKey}`)
